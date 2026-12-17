@@ -24,7 +24,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 #side .info{font-size:12px;line-height:1.35;color:var(--muted);min-height:0}
 #side .info b{display:block;color:#fff;font-size:15px;line-height:1.3;word-break:break-all}
 #side .info span{display:block;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#side button{width:100%;font-size:14px;text-align:left}
+#side button{width:100%;font-size:14px;text-align:left;min-height:40px;padding:6px 12px}
 #side button small{display:block;color:var(--muted);font-size:11px;line-height:1.2}
 #side .grow{flex:1;min-height:4px}
 
@@ -88,17 +88,26 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 #side .info .prog{display:block;margin-top:4px;color:#fff;font-size:12px}
 
 /* 撮ったあとの確認 */
-#review{position:fixed;inset:0;z-index:10;background:#000;display:none;padding:var(--st) var(--sr) var(--sb) var(--sl)}
-#review.open{display:flex}
-#review .imgbox{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:8px}
-#review img{max-width:100%;max-height:100%;object-fit:contain}
-#review .right{width:240px;display:flex;flex-direction:column;gap:10px;padding:14px 14px 14px 6px;background:var(--bar)}
-#review .meta{font-size:12px;color:var(--muted);line-height:1.5;word-break:break-all;-webkit-user-select:text;user-select:text}
-#review .meta b{color:#fff;font-size:13px}
-#review .grow{flex:1}
-#review .right button.primary{min-height:64px;font-size:17px}
+#review,#viewer{position:fixed;inset:0;z-index:10;background:#000;display:none;padding:var(--st) var(--sr) var(--sb) var(--sl)}
+#review.open,#viewer.open{display:flex}
+#viewer{z-index:25}
+#review .imgbox,#viewer .imgbox{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:8px}
+#review img,#viewer img{max-width:100%;max-height:100%;object-fit:contain}
+#review .right,#viewer .right{width:240px;display:flex;flex-direction:column;gap:10px;padding:14px 14px 14px 6px;background:var(--bar)}
+#review .meta,#viewer .meta{font-size:12px;color:var(--muted);line-height:1.5;word-break:break-all;-webkit-user-select:text;user-select:text}
+#review .meta b,#viewer .meta b{color:#fff;font-size:13px}
+#review .grow,#viewer .grow{flex:1}
+#review .right button.primary,#viewer .right button.primary{min-height:64px;font-size:17px}
 #review .sub{background:none;color:var(--muted);font-size:12px;text-decoration:underline;min-height:32px;padding:4px;text-align:left}
 
+/* 撮った写真（控え） */
+.panel.wide{max-width:920px}
+.galgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+.gitem{position:relative;cursor:pointer;background:#000;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.gitem img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#111}
+.gitem .cap{font-size:12px;line-height:1.35;padding:4px 6px;color:#ddd}
+.gitem .cap b{color:#fff}
+.gitem .ub{position:absolute;top:4px;left:4px;background:var(--warn);color:#000;font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px}
 #toast{position:fixed;left:50%;top:calc(12px + var(--st));transform:translateX(-50%);z-index:30;max-width:70%;background:rgba(40,40,42,.96);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.5;display:none;text-align:center}
 #toast.show{display:block}
 </style>
@@ -108,6 +117,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <div id="side">
   <div class="info"><b id="infoMain">QR を読んでください</b><span id="infoSub"></span><span id="infoProg" class="prog"></span></div>
   <button id="btnBoard" type="button">図面を選ぶ</button>
+  <button id="btnGallery" type="button">撮った写真</button>
   <button id="btnCorner" type="button">右下<small>位置（指でも動く）</small></button>
   <button id="btnSize" type="button">中<small>黒板の大きさ</small></button>
   <div class="grow"></div>
@@ -146,6 +156,29 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     </div>
     <div class="err" id="settingsErr"></div>
     <p id="camInfo"></p>
+  </div>
+</div>
+
+<div id="sheetGallery" class="sheet" aria-modal="true" role="dialog">
+  <div class="panel wide">
+    <div class="head"><h2>撮った写真</h2>
+      <div class="seg" id="galSeg" role="group" aria-label="表示する写真">
+        <button type="button" data-g="cur" class="on">この図面</button><button type="button" data-g="all">すべて</button><button type="button" data-g="unsaved">未保存</button>
+      </div>
+      <button id="btnGalClose" type="button">閉じる</button></div>
+    <p id="galInfo"></p>
+    <div id="galGrid" class="galgrid"></div>
+  </div>
+</div>
+
+<div id="viewer" aria-modal="true" role="dialog">
+  <div class="imgbox"><img id="viewImg" alt="撮った写真"></div>
+  <div class="right">
+    <div class="meta"><b id="viewName"></b><br><span id="viewInfo"></span></div>
+    <div class="grow"></div>
+    <button id="btnViewShare" class="primary" type="button">受け箱に保存</button>
+    <button id="btnViewDelete" type="button">この控えを消す</button>
+    <button id="btnViewClose" type="button">閉じる</button>
   </div>
 </div>
 
@@ -190,7 +223,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.4.1';
+  var VERSION = '0.5';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -637,6 +670,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var d = boardData(t);
     drawBoard(ctx, W, H, d);
     flash();
+    var thumbP = makeThumb(c);
     c.toBlob(function (blob) {
       if (!blob) { done('写真を作れませんでした'); return; }
       blob.arrayBuffer().then(function (buf) {
@@ -653,6 +687,11 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
         var file = new File([bytes], name, { type: 'image/jpeg', lastModified: t.getTime() });
         if (state.last) URL.revokeObjectURL(state.last.url);
         state.last = { file: file, name: name, url: URL.createObjectURL(file), W: W, H: H, d: state.d, no: d.no };
+        var L = state.last;
+        L.idP = thumbP.then(function (thumb) {
+          return addCopy({ dk: dkey(L.d), d: L.d, name: name, who: d.who, no: d.no, time: t.getTime(),
+            W: W, H: H, size: file.size, status: 'unsaved', file: file, thumb: thumb });
+        }).catch(function (e) { toast('写真の控えを残せませんでした（' + msgOf(e) + '）'); return null; });
         done();
         showReview();
       }).catch(function (e) { done('写真を作れませんでした（' + e.message + '）'); });
@@ -664,6 +703,51 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       if (err) toast(err);
     }
   }
+
+  // ---------- 撮った写真の控え（この iPhone の中に残す） ----------
+  var store2 = { p: null };
+  function idb() {
+    if (store2.p) return store2.p;
+    store2.p = new Promise(function (ok, ng) {
+      if (!window.indexedDB) { ng(new Error('この端末では控えを残せません')); return; }
+      var req = indexedDB.open('kokuban-cam', 1);
+      req.onupgradeneeded = function () {
+        var st = req.result.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+        st.createIndex('dk', 'dk');
+      };
+      req.onsuccess = function () { ok(req.result); };
+      req.onerror = function () { ng(req.error); };
+    });
+    return store2.p;
+  }
+  function inStore(mode, fn) {
+    return idb().then(function (db) {
+      return new Promise(function (ok, ng) {
+        var t = db.transaction('photos', mode), r = fn(t.objectStore('photos'));
+        t.oncomplete = function () { ok(r && 'result' in r ? r.result : undefined); };
+        t.onerror = function () { ng(t.error); };
+        t.onabort = function () { ng(t.error || new Error('控えの保存が止まりました')); };
+      });
+    });
+  }
+  function addCopy(rec) { return inStore('readwrite', function (st) { return st.add(rec); }); }
+  function getCopies() { return inStore('readonly', function (st) { return st.getAll(); }); }
+  function deleteCopy(id) { return inStore('readwrite', function (st) { return st.delete(id); }); }
+  function markSaved(id) {
+    return inStore('readwrite', function (st) {
+      var g = st.get(id);
+      g.onsuccess = function () { var r = g.result; if (r) { r.status = 'saved'; r.savedAt = Date.now(); st.put(r); } };
+      return g;
+    });
+  }
+  function makeThumb(src) {
+    var tw = 320, th = Math.round(src.height * tw / src.width);
+    var c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    c.getContext('2d').drawImage(src, 0, 0, tw, th);
+    return new Promise(function (ok) { c.toBlob(function (b) { ok(b); }, 'image/jpeg', 0.7); });
+  }
+  if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) { } }
 
   // ---------- 確認画面と保存 ----------
   function showReview() {
@@ -685,6 +769,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     }
     navigator.share(data).then(function () {
       closeReview();
+      var L = state.last;
+      L.saved = true;
+      if (L.idP) L.idP.then(function (id) { if (id) markSaved(id); });
       addCount(state.last.d);
       refreshInfo();
       toast('保存先に渡しました（' + state.last.d + '　' + progressText(state.last.d) + '）。受け箱に入ったか確かめてください。');
@@ -700,6 +787,122 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var a = document.createElement('a');
     a.href = L.url; a.download = L.name;
     document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- 撮った写真を見返す ----------
+  function msgOf(e) { return (e && (e.message || e.name)) || 'エラー'; }
+  var gal = { filter: 'cur', urls: [], items: [], cur: null };
+  function freeUrls() { gal.urls.forEach(function (u) { URL.revokeObjectURL(u); }); gal.urls = []; }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function shortTime(ms) { var t = new Date(ms); return (t.getMonth() + 1) + '/' + t.getDate() + ' ' + pad2(t.getHours()) + ':' + pad2(t.getMinutes()); }
+  function setGalFilter(f) {
+    gal.filter = f;
+    Array.prototype.forEach.call(document.querySelectorAll('#galSeg button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-g') === f);
+    });
+    renderGallery();
+  }
+  function renderGallery() {
+    var grid = $('galGrid');
+    getCopies().then(function (all) {
+      freeUrls();
+      grid.textContent = '';
+      var f = gal.filter, ck = dkey(state.d);
+      var list = all.filter(function (r) {
+        if (f === 'cur') return r.dk === ck;
+        if (f === 'unsaved') return r.status !== 'saved';
+        return true;
+      }).sort(function (a, b) { return b.time - a.time; });
+      gal.items = list;
+      var total = all.reduce(function (a, r) { return a + (r.size || 0); }, 0);
+      var uns = list.filter(function (r) { return r.status !== 'saved'; }).length;
+      var head = f === 'cur' ? (state.d ? '図面 ' + state.d + '：' : '図面を選んでいません：') : (f === 'unsaved' ? '未保存：' : 'すべて：');
+      $('galInfo').textContent = head + list.length + '枚' + (uns && f !== 'unsaved' ? '（うち未保存 ' + uns + '枚）' : '') +
+        '　／　この iPhone の控え全体：' + all.length + '枚・' + (total / 1048576).toFixed(0) + 'MB';
+      if (!list.length) {
+        var e = document.createElement('div');
+        e.className = 'empty';
+        e.textContent = f === 'unsaved' ? '未保存の写真はありません' : 'まだ写真がありません';
+        grid.appendChild(e);
+        return;
+      }
+      list.forEach(function (r) {
+        var it = document.createElement('div');
+        it.className = 'gitem';
+        var img = document.createElement('img');
+        var u = URL.createObjectURL(r.thumb || r.file);
+        gal.urls.push(u);
+        img.src = u; img.alt = r.name;
+        it.appendChild(img);
+        if (r.status !== 'saved') { var ub = document.createElement('span'); ub.className = 'ub'; ub.textContent = '未保存'; it.appendChild(ub); }
+        var cap = document.createElement('div');
+        cap.className = 'cap';
+        var b = document.createElement('b'); b.textContent = r.d + '　' + r.no;
+        cap.appendChild(b);
+        cap.appendChild(document.createElement('br'));
+        cap.appendChild(document.createTextNode(shortTime(r.time) + '　' + r.who));
+        it.appendChild(cap);
+        it.addEventListener('click', function () { openViewer(r); });
+        grid.appendChild(it);
+      });
+    }).catch(function (e) { grid.textContent = ''; $('galInfo').textContent = '控えを読めませんでした（' + msgOf(e) + '）'; });
+  }
+  function openGallery() {
+    if (!state.d && gal.filter === 'cur') gal.filter = 'all';
+    setGalFilter(gal.filter);
+    $('sheetGallery').classList.add('open');
+  }
+  function closeGallery() { $('sheetGallery').classList.remove('open'); freeUrls(); }
+  function openViewer(r) {
+    gal.cur = r;
+    if (gal.viewUrl) URL.revokeObjectURL(gal.viewUrl);
+    gal.viewUrl = URL.createObjectURL(r.file);
+    $('viewImg').src = gal.viewUrl;
+    $('viewName').textContent = r.name;
+    $('viewInfo').textContent = r.d + ' ' + r.no + '枚目・' + shortTime(r.time) + '・' + r.who + '・' +
+      (r.status === 'saved' ? '受け箱に保存済み' : '未保存') + '・' + ((r.size || 0) / 1048576).toFixed(1) + 'MB';
+    $('btnViewShare').textContent = r.status === 'saved' ? 'もう一度、受け箱に保存' : '受け箱に保存';
+    $('viewer').classList.add('open');
+  }
+  function closeViewer() {
+    $('viewer').classList.remove('open');
+    if (gal.viewUrl) { URL.revokeObjectURL(gal.viewUrl); gal.viewUrl = null; }
+    gal.cur = null;
+  }
+  function shareCopy() {
+    var r = gal.cur;
+    if (!r) return;
+    var f = new File([r.file], r.name, { type: 'image/jpeg', lastModified: r.time });
+    var data = { files: [f] };
+    if (!navigator.share || !navigator.canShare || !navigator.canShare(data)) { toast('このブラウザは写真の共有に対応していません。'); return; }
+    navigator.share(data).then(function () {
+      var first = r.status !== 'saved';
+      return markSaved(r.id).then(function () {
+        if (first) { addCount(r.d); refreshInfo(); }
+        closeViewer();
+        renderGallery();
+        toast('保存先に渡しました。受け箱に入ったか確かめてください。');
+      });
+    }).catch(function (e) {
+      if (e && e.name === 'AbortError') return;
+      toast('共有できませんでした（' + msgOf(e) + '）');
+    });
+  }
+  function deleteCurrentCopy() {
+    var r = gal.cur;
+    if (!r) return;
+    var msg = r.status === 'saved'
+      ? 'この写真の控えを消しますか？（受け箱に保存した写真は OneDrive に残ります）'
+      : 'この写真はまだ受け箱に保存していません。消すと、どこにも残りません。本当に消しますか？';
+    if (!window.confirm(msg)) return;
+    deleteCopy(r.id).then(function () { closeViewer(); renderGallery(); toast('控えを消しました'); })
+      .catch(function (e) { toast('消せませんでした（' + msgOf(e) + '）'); });
+  }
+  // 撮り直す：保存していない写真の控えは消す
+  function retake() {
+    var L = state.last;
+    closeReview();
+    if (L && !L.saved && L.idP) L.idP.then(function (id) { if (id) deleteCopy(id); });
   }
 
   // ---------- 図面を選ぶ・完了・仮の追加 ----------
@@ -796,7 +999,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   }
   function setFilter(f) {
     pickFilter = f;
-    Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+    Array.prototype.forEach.call(document.querySelectorAll('#sheetPick .seg button'), function (b) {
       b.classList.toggle('on', b.getAttribute('data-f') === f);
     });
     renderPick();
@@ -944,7 +1147,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   $('btnPickAdd').addEventListener('click', addTemp);
   $('pickAdd').addEventListener('keydown', function (e) { if (e.key === 'Enter') addTemp(); });
   $('pickSearch').addEventListener('input', renderPick);
-  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll('#sheetPick .seg button'), function (b) {
     b.addEventListener('click', function () { setFilter(b.getAttribute('data-f')); });
   });
   $('btnManual').addEventListener('click', function () { closePick(); openBoard(); });
@@ -952,7 +1155,15 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   $('btnSettingsSave').addEventListener('click', saveSettings);
   $('btnBoardSave').addEventListener('click', saveBoard);
   $('btnBoardCancel').addEventListener('click', function () { $('sheetBoard').classList.remove('open'); });
-  $('btnRetake').addEventListener('click', closeReview);
+  $('btnRetake').addEventListener('click', retake);
+  $('btnGallery').addEventListener('click', openGallery);
+  $('btnGalClose').addEventListener('click', closeGallery);
+  Array.prototype.forEach.call(document.querySelectorAll('#galSeg button'), function (b) {
+    b.addEventListener('click', function () { setGalFilter(b.getAttribute('data-g')); });
+  });
+  $('btnViewShare').addEventListener('click', shareCopy);
+  $('btnViewDelete').addEventListener('click', deleteCurrentCopy);
+  $('btnViewClose').addEventListener('click', closeViewer);
   $('btnShare').addEventListener('click', shareLast);
   $('btnDownload').addEventListener('click', downloadLast);
 
