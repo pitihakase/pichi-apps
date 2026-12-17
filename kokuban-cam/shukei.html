@@ -93,7 +93,7 @@ h2{font-size:15px;margin:18px 0 8px}
   <div id="keys"></div>
   <div id="right">
     <div class="tabs" id="tabs">
-      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="fix">名前の付け直し</button>
+      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="move">図面ごとに分ける</button>
     </div>
     <div id="pane"></div>
   </div>
@@ -107,13 +107,16 @@ h2{font-size:15px;margin:18px 0 8px}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.1';
+  var VERSION = '0.2';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
 
   var S = {
-    root: null,          // 選んだフォルダ（File System Access の場合）
-    entries: [],         // すべての JPEG：{ name, path, handle, dir, file, p }
+    root: null,          // 選んだフォルダ（受け箱。File System Access の場合）
+    dest: null,          // 移す先（図面ごとのフォルダを作るところ）
+    lastDest: null,      // 前回の移す先（まだ開いていない）
+    entries: [],         // すべての JPEG：{ name, loc, path, handle, dir, file, p, top, destDepth }
+    plan: null, moveToken: 0, moved: null,
     key: '',             // 左で選んだ図面番号など（'' はすべて）
     tab: 'photos',
     urls: [], io: null,
@@ -142,20 +145,38 @@ h2{font-size:15px;margin:18px 0 8px}
   }
 
   // ---------- フォルダを読む ----------
-  async function scanDir(dir, path, sub, out) {
+  // top: どちらのフォルダから読んだか（'root' 受け箱 / 'dest' 移す先）
+  // destDepth: 移す先の中での深さ（0 = 移す先のすぐ下、1 以上 = 図面などのフォルダの中）。移す先の外なら undefined
+  // skip: 読まない中のフォルダ（もう一方の選んだフォルダが中にあるとき、二重に数えないため）
+  async function scanDir(dir, rel, o, out) {
     for await (var pair of dir.entries()) {
       var name = pair[0], h = pair[1];
-      if (h.kind === 'directory') { if (sub) await scanDir(h, path + name + '/', sub, out); continue; }
+      if (h.kind === 'directory') {
+        var r = rel.concat([name]);
+        if (o.sub && r.join('/') !== o.skip) await scanDir(h, r, o, out);
+        continue;
+      }
       if (!/\.jpe?g$/i.test(name)) continue;
-      out.push({ name: name, path: path + name, handle: h, dir: dir, file: null, p: parseName(name) });
+      var loc = [o.label].concat(rel).join('/');
+      out.push({ name: name, loc: loc, path: loc + '/' + name, handle: h, dir: dir, file: null, p: parseName(name),
+        top: o.top, destDepth: o.inDest ? rel.length : undefined });
     }
   }
-  async function loadFromRoot() {
-    if (!S.root) return;
+  async function loadAll() {
+    if (!S.root && !S.dest) return;
     setStatus('読み込み中…');
     var out = [];
+    var rn = S.root ? S.root.name : '', dn = S.dest ? S.dest.name : '';
+    if (dn && dn === rn) dn += '（移す先）';
     try {
-      await scanDir(S.root, '', $('chkSub').checked, out);
+      var rel = null, rel2 = null;
+      if (S.root && S.dest) {
+        rel = await S.root.resolve(S.dest);            // 移す先が受け箱の中（[] なら同じフォルダ）
+        if (!rel) rel2 = await S.dest.resolve(S.root); // 受け箱が移す先の中
+      }
+      var same = !!rel && rel.length === 0;
+      if (S.root) await scanDir(S.root, [], { label: rn, top: 'root', sub: same || $('chkSub').checked, skip: rel && rel.length ? rel.join('/') : null, inDest: same }, out);
+      if (S.dest && !same) await scanDir(S.dest, [], { label: dn, top: 'dest', sub: true, skip: rel2 ? rel2.join('/') : null, inDest: true }, out);
     } catch (e) { setStatus('読み込めませんでした（' + msg(e) + '）'); return; }
     setEntries(out);
   }
@@ -163,13 +184,14 @@ h2{font-size:15px;margin:18px 0 8px}
     var out = [];
     Array.prototype.forEach.call(files, function (f) {
       if (!/\.jpe?g$/i.test(f.name)) return;
-      var path = f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;
-      if (!$('chkSub').checked && path.indexOf('/') >= 0) return;
-      out.push({ name: f.name, path: path, handle: null, dir: null, file: f, p: parseName(f.name) });
+      var parts = (f.webkitRelativePath || f.name).split('/');
+      if (!$('chkSub').checked && parts.length > 2) return;
+      var loc = parts.slice(0, -1).join('/');
+      out.push({ name: f.name, loc: loc, path: parts.join('/'), handle: null, dir: null, file: f, p: parseName(f.name), top: 'root' });
     });
     var first = files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : '';
+    S.root = null; S.dest = null;
     $('folderName').textContent = first ? 'フォルダ：' + first + '（見るだけ）' : '';
-    S.root = null;
     $('btnReload').disabled = true;
     setEntries(out);
   }
@@ -205,12 +227,30 @@ h2{font-size:15px;margin:18px 0 8px}
   function kvSet(k, v) { return kv().then(function (db) { return new Promise(function (ok) { var t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = ok; }); }); }
   function kvGet(k) { return kv().then(function (db) { return new Promise(function (ok) { var t = db.transaction('kv', 'readonly'), g = t.objectStore('kv').get(k); g.onsuccess = function () { ok(g.result); }; g.onerror = function () { ok(null); }; }); }); }
 
+  function showFolders() {
+    var t = [];
+    if (S.root) t.push('フォルダ：' + S.root.name);
+    if (S.dest) t.push('移す先：' + S.dest.name);
+    $('folderName').textContent = t.join('　');
+    $('btnReload').disabled = !S.root && !S.dest;
+  }
+  // 許可を確かめ、なければ聞く。聞く画面を出せなかったときは false
+  async function perm(h, mode) {
+    if ((await h.queryPermission({ mode: mode })) === 'granted') return true;
+    try { return (await h.requestPermission({ mode: mode })) === 'granted'; }
+    catch (e) { return false; }
+  }
   async function useRoot(dir) {
     S.root = dir;
-    $('folderName').textContent = 'フォルダ：' + dir.name;
-    $('btnReload').disabled = false;
+    showFolders();
     try { await kvSet('root', dir); } catch (e) { }
-    await loadFromRoot();
+    await loadAll();
+  }
+  async function useDest(dir) {
+    S.dest = S.lastDest = dir;
+    showFolders();
+    try { await kvSet('dest', dir); } catch (e) { }
+    await loadAll();
   }
   async function pickFolder() {
     if (!FSA) { $('dirInput').click(); return; }
@@ -219,15 +259,31 @@ h2{font-size:15px;margin:18px 0 8px}
       await useRoot(dir);
     } catch (e) { if (e && e.name !== 'AbortError') setStatus('フォルダを開けませんでした（' + msg(e) + '）'); }
   }
+  async function pickDest() {
+    try {
+      var dir = await window.showDirectoryPicker({ id: 'kokuban-dest', mode: 'readwrite' });
+      await useDest(dir);
+    } catch (e) { if (e && e.name !== 'AbortError') setStatus('移す先を開けませんでした（' + msg(e) + '）'); }
+  }
   async function openLast() {
     var dir = await kvGet('root').catch(function () { return null; });
-    if (!dir) return;
     try {
-      var p = await dir.queryPermission({ mode: 'read' });
-      if (p !== 'granted') p = await dir.requestPermission({ mode: 'read' });
-      if (p !== 'granted') { setStatus('フォルダを見る許可がありませんでした'); return; }
-      await useRoot(dir);
+      if (dir) {
+        if (!(await perm(dir, 'read'))) { setStatus('フォルダを見る許可がありませんでした'); return; }
+        S.root = dir;
+      }
+      if (S.lastDest && !S.dest && (await perm(S.lastDest, 'readwrite'))) S.dest = S.lastDest;
+      showFolders();
+      await loadAll();
+      if (S.lastDest && !S.dest) setStatus('移す先は、「図面ごとに分ける」の「前回の移す先を使う」から開いてください');
     } catch (e) { setStatus('前回のフォルダを開けませんでした（' + msg(e) + '）'); }
+  }
+  async function openLastDest() {
+    if (!S.lastDest) return;
+    if (!(await perm(S.lastDest, 'readwrite'))) { setStatus('移す先を書き換える許可がありませんでした'); return; }
+    S.dest = S.lastDest;
+    showFolders();
+    await loadAll();
   }
 
   // ---------- 絞り込み ----------
@@ -272,7 +328,8 @@ h2{font-size:15px;margin:18px 0 8px}
     if (S.tab === 'photos') renderPhotos(pane);
     else if (S.tab === 'list') renderList(pane);
     else if (S.tab === 'sum') renderSum(pane);
-    else renderFix(pane);
+    else if (S.tab === 'fix') renderFix(pane);
+    else renderMove(pane);
   }
   function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; if (cls === 'empty') x.style.whiteSpace = 'pre-line'; return x; }
   function renderKeys() {
@@ -342,8 +399,8 @@ h2{font-size:15px;margin:18px 0 8px}
   }
 
   // 名前の一覧
-  var COLS = [['name', '名前'], ['key', '図面番号など'], ['dt', '撮影日時'], ['who', '撮影者'], ['path', '場所']];
-  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.path; }
+  var COLS = [['name', '名前'], ['key', '図面番号など'], ['dt', '撮影日時'], ['who', '撮影者'], ['loc', '場所']];
+  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
   function renderList(pane) {
     var list = filtered(false).slice();
     var c = S.sort.col, dsc = S.sort.desc ? -1 : 1;
@@ -360,7 +417,7 @@ h2{font-size:15px;margin:18px 0 8px}
     S.view = list;
     list.forEach(function (e, i) {
       var r = el('tr', 'click');
-      [e.name, e.p.key, e.p.date + ' ' + e.p.time, e.p.who, e.path.indexOf('/') >= 0 ? e.path.slice(0, e.path.lastIndexOf('/')) : '（選んだフォルダ）']
+      [e.name, e.p.key, e.p.date + ' ' + e.p.time, e.p.who, e.loc]
         .forEach(function (v) { r.appendChild(el('td', '', v)); });
       r.addEventListener('click', function () { openViewer(i); });
       tb.appendChild(r);
@@ -499,10 +556,11 @@ h2{font-size:15px;margin:18px 0 8px}
     var okN = S.fix ? S.fix.filter(function (f) { return f.ok && !f.conflict && !f.done; }).length : 0;
     var bGo = el('button', 'primary', '名前を付け直す（' + okN + ' 枚）');
     bGo.type = 'button';
-    bGo.disabled = !okN || !S.root;
+    var canWrite = S.entries.some(function (e) { return e.handle; });
+    bGo.disabled = !okN || !canWrite;
     bGo.addEventListener('click', doFix);
     bar.appendChild(bGo);
-    if (S.fix && !S.root) bar.appendChild(el('span', 'warn', 'このブラウザ（またはこの開き方）では名前を変えられません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
+    if (S.fix && !canWrite) bar.appendChild(el('span', 'warn', 'このブラウザ（またはこの開き方）では名前を変えられません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
     pane.appendChild(bar);
     var t = el('table'), hr = el('tr');
     ['今の名前', '場所', '新しい名前', '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
@@ -512,7 +570,7 @@ h2{font-size:15px;margin:18px 0 8px}
       var f = S.fix && S.fix[i];
       var tr = el('tr');
       tr.appendChild(el('td', '', e.name));
-      tr.appendChild(el('td', '', e.path.indexOf('/') >= 0 ? e.path.slice(0, e.path.lastIndexOf('/')) : '（選んだフォルダ）'));
+      tr.appendChild(el('td', '', e.loc));
       tr.appendChild(el('td', '', f && f.ok ? f.name : ''));
       var st = !f ? '' : f.done ? '直しました' : f.err ? 'できませんでした：' + f.err : !f.ok ? f.why : f.conflict ? f.conflict : 'この名前にします';
       tr.appendChild(el('td', !f ? '' : f.done ? 'ok' : (f.err || !f.ok || f.conflict) ? 'warn' : '', st));
@@ -536,8 +594,8 @@ h2{font-size:15px;margin:18px 0 8px}
       } catch (er) { r = { ok: false, why: '読めませんでした（' + msg(er) + '）' }; }
       if (r.ok) {
         var k = dirKey(e) + '\u0000' + r.name.toLowerCase();
-        if (names[k]) r.conflict = 'その名前の写真がもうある（同じ写真かもしれません。この写真はそのままにします）';
-        else if (seen[k]) r.conflict = seenBy[k] + ' と同じ名前になる（同じ写真かもしれません。この写真はそのままにします）';
+        if (names[k]) r.conflict = '同じ写真がもうある（この写真はそのままにします）';
+        else if (seen[k]) r.conflict = seenBy[k] + ' と同じ写真（この写真はそのままにします）';
         seen[k] = 1; seenBy[k] = seenBy[k] || e.name;
       }
       out.push(r);
@@ -545,42 +603,168 @@ h2{font-size:15px;margin:18px 0 8px}
     S.fix = out;
     render();
   }
-  function dirKey(e) { return e.path.indexOf('/') >= 0 ? e.path.slice(0, e.path.lastIndexOf('/')) : ''; }
-  async function renameOne(e, newName) {
-    try { await e.dir.getFileHandle(newName); throw new Error('同じ名前の写真がもうある'); }
-    catch (er) { if (er.name !== 'NotFoundError') throw er; }
+  function dirKey(e) { return e.loc; }
+  async function exists(dir, name) {
+    try { await dir.getFileHandle(name); return true; }
+    catch (er) { if (er.name === 'NotFoundError') return false; throw er; }
+  }
+  // 写真を toDir の newName へ動かす（同じフォルダなら名前を変えるだけ）。行き先に同じ名前があれば動かさない
+  async function moveFile(e, toDir, newName) {
+    if (await exists(toDir, newName)) throw new Error('同じ名前の写真がもうある');
     if (typeof e.handle.move === 'function') {
-      try { await e.handle.move(newName); return; } catch (er) { if (er.name !== 'NotSupportedError' && er.name !== 'TypeError') throw er; }
+      try {
+        if (toDir === e.dir) await e.handle.move(newName); else await e.handle.move(toDir, newName);
+        return;
+      } catch (er) {
+        var src = await exists(e.dir, e.name), dst = await exists(toDir, newName);
+        if (!src && dst) return;          // 動いていた
+        if (!(src && !dst)) throw er;     // どちらとも言えないときは止める
+      }
     }
+    // コピーして大きさを確かめてから、元を消す
     var f = await e.handle.getFile();
-    var nh = await e.dir.getFileHandle(newName, { create: true });
-    var w = await nh.createWritable();
-    await w.write(f);
-    await w.close();
-    var nf = await nh.getFile();
-    if (nf.size !== f.size) throw new Error('コピーした写真の大きさが合いません');
+    var nh = await toDir.getFileHandle(newName, { create: true });
+    try {
+      var w = await nh.createWritable();
+      await w.write(f);
+      await w.close();
+      var nf = await nh.getFile();
+      if (nf.size !== f.size) throw new Error('コピーした写真の大きさが合いません');
+    } catch (er) { try { await toDir.removeEntry(newName); } catch (x) { } throw er; }
     await e.dir.removeEntry(e.name);
   }
+  function topOf(e) { return e.top === 'dest' ? S.dest : S.root; }
+  // 書き換える許可を、要るフォルダの分だけ聞く
+  async function askWrite(list) {
+    var hs = uniq(list.map(function (e) { return e.top; })).map(function (t) { return t === 'dest' ? S.dest : S.root; });
+    for (var i = 0; i < hs.length; i++) {
+      if (!hs[i]) { setStatus('フォルダが選ばれていません'); return false; }
+      if (!(await perm(hs[i], 'readwrite'))) { setStatus('「' + hs[i].name + '」を書き換える許可がありませんでした。もう一度押すと、許可を聞く画面が出ます'); return false; }
+    }
+    return true;
+  }
   async function doFix() {
-    if (!S.root || !S.fix) return;
+    if (!S.fix) return;
     var bad = S.entries.filter(function (e) { return !e.p; });
     var todo = [];
-    bad.forEach(function (e, i) { var f = S.fix[i]; if (f && f.ok && !f.conflict && !f.done) todo.push([e, f]); });
+    bad.forEach(function (e, i) { var f = S.fix[i]; if (f && f.ok && !f.conflict && !f.done && e.handle) todo.push([e, f]); });
     if (!todo.length) return;
     if (!window.confirm(todo.length + ' 枚の写真の名前を付け直します。よろしいですか？\n（写真の中身は変えません。名前だけを変えます）')) return;
-    try {
-      var p = await S.root.queryPermission({ mode: 'readwrite' });
-      if (p !== 'granted') p = await S.root.requestPermission({ mode: 'readwrite' });
-      if (p !== 'granted') { setStatus('名前を変える許可がありませんでした'); return; }
-    } catch (er) { setStatus('名前を変える許可を取れませんでした（' + msg(er) + '）'); return; }
+    if (!(await askWrite(todo.map(function (t) { return t[0]; })))) return;
     var ok = 0, ng = 0;
     for (var i = 0; i < todo.length; i++) {
       setStatus('名前を付け直しています… ' + (i + 1) + ' / ' + todo.length);
-      try { await renameOne(todo[i][0], todo[i][1].name); todo[i][1].done = true; ok++; }
-      catch (er) { todo[i][1].err = msg(er); ng++; }
+      try { await moveFile(todo[i][0], todo[i][0].dir, todo[i][1].name); ok++; }
+      catch (er) { ng++; }
     }
-    await loadFromRoot();
+    await loadAll();
     setStatus('名前を付け直しました：' + ok + ' 枚' + (ng ? '（できなかった写真 ' + ng + ' 枚。理由はもう一度「写真の中の情報を読む」で見られます）' : ''));
+  }
+
+  // ---------- 図面ごとに分ける ----------
+  function fold(x) { return x.normalize('NFKC').toUpperCase().trim(); }
+  async function planMove(list) {
+    var dirs = {}, names = {}, planned = {}, out = [];
+    for await (var pair of S.dest.entries()) {
+      if (pair[1].kind === 'directory') (dirs[fold(pair[0])] = dirs[fold(pair[0])] || []).push(pair[1]);
+    }
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i], folder = e.p.key, k = fold(folder), d = null;
+      (dirs[k] || []).forEach(function (h) { if (!d || h.name === folder) d = h; }); // 名前がぴったりのフォルダを先に使う
+      var it = { e: e, dir: d, folder: d ? d.name : folder, state: '' };
+      if (d && !names[k]) {
+        names[k] = {};
+        for await (var q of d.entries()) if (q[1].kind === 'file') names[k][fold(q[0])] = 1;
+      }
+      var nk = k + '\u0000' + fold(e.name);
+      if (names[k] && names[k][fold(e.name)]) it.state = 'exists';
+      else if (planned[nk]) it.state = 'dup';
+      else { it.state = d ? 'move' : 'new'; planned[nk] = 1; }
+      out.push(it);
+    }
+    return out;
+  }
+  function renderMove(pane) {
+    if (!FSA || !S.entries.some(function (e) { return e.handle; })) {
+      pane.appendChild(el('div', 'empty', 'このブラウザ（またはこの開き方）では使えません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
+      return;
+    }
+    var bar = el('div', 'bar');
+    var b1 = el('button', S.dest ? '' : 'primary', S.dest ? '移す先を選び直す' : '移す先のフォルダを選ぶ');
+    b1.type = 'button'; b1.addEventListener('click', pickDest); bar.appendChild(b1);
+    if (!S.dest && S.lastDest) {
+      var b2 = el('button', 'primary', '前回の移す先（' + S.lastDest.name + '）を使う');
+      b2.type = 'button'; b2.addEventListener('click', openLastDest); bar.appendChild(b2);
+    }
+    bar.appendChild(el('b', '', S.dest ? '移す先：' + S.dest.name : '移す先はまだ選んでいません'));
+    pane.appendChild(bar);
+    pane.appendChild(el('p', 'msg', '今出ている写真（左で選んだ図面と、上の絞り込みに当てはまる写真）を、移す先の中の図面番号のフォルダへ移します。\n' +
+      'フォルダがなければ作り、もうあればその中へ入れます。前からある写真やファイルには触りません。移した写真も、枚数に入ります。'));
+    if (S.moved) pane.appendChild(el('p', S.moved.ng ? 'msg warn' : 'msg ok', S.moved.text));
+    if (!S.dest) return;
+    var all = filtered(false);
+    var keep = all.filter(function (e) { return e.destDepth >= 1; }).length;
+    var list = all.filter(function (e) { return !(e.destDepth >= 1); });
+    if (!list.length) {
+      pane.appendChild(el('div', 'empty', keep ? '分ける写真はありません。出ている ' + keep + ' 枚は、もう移す先のフォルダの中にあります。' : '当てはまる写真がありません'));
+      return;
+    }
+    var box = el('div');
+    box.appendChild(el('p', 'msg', '確かめています…'));
+    pane.appendChild(box);
+    var token = ++S.moveToken;
+    planMove(list).then(function (plan) {
+      if (token !== S.moveToken || S.tab !== 'move') return;
+      S.plan = plan;
+      drawPlan(box, plan, keep);
+    }).catch(function (er) { if (token === S.moveToken) box.textContent = '確かめられませんでした（' + msg(er) + '）'; });
+  }
+  var MSTATE = { move: 'このフォルダへ移します', 'new': 'フォルダを作って移します', exists: '同じ写真が移す先にもうある（移しません）', dup: '同じ写真がほかの場所にもある（あちらを移すので、こちらは移しません）' };
+  function drawPlan(box, plan, keep) {
+    box.textContent = '';
+    var n = plan.filter(function (it) { return it.state === 'move' || it.state === 'new'; }).length;
+    var newDirs = uniq(plan.filter(function (it) { return it.state === 'new'; }).map(function (it) { return fold(it.folder); })).length;
+    var bar = el('div', 'bar');
+    var go = el('button', 'primary', '図面ごとに分ける（' + n + ' 枚）');
+    go.type = 'button'; go.disabled = !n; go.addEventListener('click', doMove);
+    bar.appendChild(go);
+    if (newDirs) bar.appendChild(el('span', '', '新しく作るフォルダ：' + newDirs + ' 個'));
+    if (keep) bar.appendChild(el('span', '', 'もう移す先のフォルダの中にある写真 ' + keep + ' 枚は、そのままです'));
+    box.appendChild(bar);
+    var t = el('table'), hr = el('tr');
+    ['名前', '今の場所', '移す先', '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
+    var th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    var tb = el('tbody');
+    plan.forEach(function (it) {
+      var tr = el('tr');
+      tr.appendChild(el('td', '', it.e.name));
+      tr.appendChild(el('td', '', it.e.loc));
+      tr.appendChild(el('td', '', S.dest.name + '/' + it.folder));
+      tr.appendChild(el('td', it.state === 'exists' || it.state === 'dup' ? 'warn' : '', MSTATE[it.state]));
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    box.appendChild(t);
+  }
+  async function doMove() {
+    var todo = (S.plan || []).filter(function (it) { return it.state === 'move' || it.state === 'new'; });
+    if (!todo.length || !S.dest) return;
+    if (!window.confirm(todo.length + ' 枚の写真を、「' + S.dest.name + '」の中の図面番号のフォルダへ移します。\n元の場所（受け箱など）からはなくなります。よろしいですか？')) return;
+    if (!(await askWrite(todo.map(function (it) { return it.e; }).concat([{ top: 'dest' }])))) return;
+    var made = {}, ok = 0, fails = [];
+    for (var i = 0; i < todo.length; i++) {
+      setStatus('移しています… ' + (i + 1) + ' / ' + todo.length);
+      var it = todo[i];
+      try {
+        var d = it.dir || made[fold(it.folder)];
+        if (!d) { d = await S.dest.getDirectoryHandle(it.folder, { create: true }); made[fold(it.folder)] = d; }
+        await moveFile(it.e, d, it.e.name);
+        ok++;
+      } catch (er) { fails.push(it.e.name + '（' + msg(er) + '）'); }
+    }
+    S.moved = { ng: fails.length, text: '図面ごとのフォルダへ ' + ok + ' 枚移しました。' + (fails.length ? '移せなかった写真 ' + fails.length + ' 枚：' + fails.slice(0, 20).join('、') + (fails.length > 20 ? ' ほか' : '') : '') };
+    await loadAll();
+    setStatus('図面ごとのフォルダへ ' + ok + ' 枚移しました' + (fails.length ? '（移せなかった写真 ' + fails.length + ' 枚）' : ''));
   }
 
   // ---------- 大きく見る ----------
@@ -618,7 +802,7 @@ h2{font-size:15px;margin:18px 0 8px}
   function csvList() {
     var list = filtered(false).slice().sort(function (a, b) { return nat.compare(a.p.key, b.p.key) || (a.p.stamp < b.p.stamp ? -1 : 1); });
     var rows = [['名前', '図面番号など', '撮影日', '撮影時刻', '撮影者', '場所']];
-    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.date, e.p.time, e.p.who, dirKey(e)]); });
+    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.date, e.p.time, e.p.who, e.loc]); });
     download('写真の一覧_' + today() + '.csv', rows);
   }
   function csvSum() {
@@ -631,8 +815,8 @@ h2{font-size:15px;margin:18px 0 8px}
   // ---------- 準備 ----------
   $('btnPick').addEventListener('click', pickFolder);
   $('btnLast').addEventListener('click', openLast);
-  $('btnReload').addEventListener('click', loadFromRoot);
-  $('chkSub').addEventListener('change', function () { if (S.root) loadFromRoot(); });
+  $('btnReload').addEventListener('click', loadAll);
+  $('chkSub').addEventListener('change', function () { if (S.root) loadAll(); });
   $('dirInput').addEventListener('change', function () { loadFromInput(this.files); this.value = ''; });
   ['fName', 'fDate', 'fWho'].forEach(function (id) { $(id).addEventListener(id === 'fName' ? 'input' : 'change', render); });
   $('btnClear').addEventListener('click', function () { $('fName').value = ''; $('fDate').value = ''; $('fWho').value = ''; S.key = ''; render(); });
@@ -652,10 +836,16 @@ h2{font-size:15px;margin:18px 0 8px}
     else if (e.key === 'ArrowRight') openViewer(S.vi + 1);
   });
   if (FSA) {
-    kvGet('root').then(function (d) { if (d) { $('btnLast').hidden = false; $('btnLast').textContent = '前回のフォルダ（' + d.name + '）を開く'; } }).catch(function () { });
+    Promise.all([kvGet('root'), kvGet('dest')]).then(function (r) {
+      S.lastDest = r[1] || null;
+      if (r[0] || r[1]) {
+        $('btnLast').hidden = false;
+        $('btnLast').textContent = '前回のフォルダを開く（' + [r[0] && r[0].name, r[1] && '移す先：' + r[1].name].filter(Boolean).join('、') + '）';
+      }
+    }).catch(function () { });
   }
   // 試験用：決まった URL で開いたときだけ、試験の道具を出す
-  if (location.hash === '#selftest') window.__shukei = { useRoot: useRoot, state: S };
+  if (location.hash === '#selftest') window.__shukei = { useRoot: useRoot, useDest: useDest, state: S };
   render();
 })();
 </script>
