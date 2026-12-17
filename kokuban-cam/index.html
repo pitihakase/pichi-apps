@@ -190,7 +190,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.4';
+  var VERSION = '0.4.1';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -375,8 +375,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function drawBoard(ctx, W, H, d) {
     var r = boardRect(W, H);
     // 行の高さの割合：工事名は2行まで入るよう高め
-    var dwg = d.dwg ? d.dwg + (d.no ? '　' + d.no + '枚目' : '') : '';
-    var rows = [['工事名称', d.name, 1.4, 2], ['図面番号', dwg, 1, 1], ['日付', d.date, 1, 1], ['撮影者', d.who, 1, 1]];
+    // 撮影者の行の右端に、その人がその図面で撮った何枚目かを数字だけで入れる
+    var rows = [['工事名称', d.name, 1.4, 2, ''], ['図面番号', d.dwg, 1, 1, ''], ['日付', d.date, 1, 1, ''],
+      ['撮影者', d.who, 1, 1, d.dwg && d.no ? String(d.no) : '']];
     var unit = r.h / rows.reduce(function (a, b) { return a + b[2]; }, 0);
     var lw = Math.max(1, r.w * 0.005);
     var labelW = r.w * 0.31, pad = unit * 0.16;
@@ -398,7 +399,16 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       ctx.fillStyle = '#cfe6d5';
       ctx.font = '600 ' + (unit * 0.30) + 'px ' + FONT;
       ctx.fillText(row[0], r.x + pad, y + h / 2, labelW - pad * 2);
-      if (row[1]) drawValue(ctx, row[1], r.x + labelW + pad, y, r.w - labelW - pad * 2, h, unit * 0.5, row[3]);
+      var avail = r.w - labelW - pad * 2;
+      if (row[4]) {
+        ctx.font = '700 ' + (unit * 0.5) + 'px ' + FONT;
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'right';
+        ctx.fillText(row[4], r.x + r.w - pad, y + h / 2);
+        ctx.textAlign = 'left';
+        avail -= ctx.measureText(row[4]).width + pad * 2;
+      }
+      if (row[1]) drawValue(ctx, row[1], r.x + labelW + pad, y, avail, h, unit * 0.5, row[3]);
       y += h;
     });
     ctx.restore();
