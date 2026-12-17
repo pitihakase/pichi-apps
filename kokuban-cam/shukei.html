@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>写真の集計（黒板カメラ）</title>
+<style>
+:root{--ink:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--bg:#f5f5f7;--panel:#fff;--accent:#0a7f3f;--accent2:#e6f4ea;--warn:#b25000;--bad:#c0392b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Yu Gothic UI","Meiryo","Hiragino Sans",system-ui,sans-serif;font-size:14px}
+body{display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover:not(:disabled){background:#f0f0f2}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+button.primary:hover:not(:disabled){background:#086a34}
+button:disabled{opacity:.45;cursor:default}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:17px;margin:0 6px 0 0}
+header .folder{color:var(--muted)}
+header .note{margin-left:auto;color:var(--muted);font-size:12px}
+.filters{display:flex;gap:10px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.filters input,.filters select{border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff}
+.filters .csv{display:flex;gap:8px;margin-left:auto;flex:none}
+#status{color:var(--muted)}
+main{flex:1;display:flex;min-height:0}
+#keys{width:250px;flex:none;overflow:auto;background:var(--panel);border-right:1px solid var(--line)}
+.krow{display:flex;justify-content:space-between;gap:8px;padding:8px 14px;cursor:pointer;border-bottom:1px solid #eee}
+.krow:hover{background:#f6f6f8}
+.krow.on{background:var(--accent2);font-weight:700}
+.krow .n{color:var(--muted);flex:none}
+#right{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{display:flex;gap:4px;padding:8px 16px 0;background:var(--bg)}
+.tabs button{border-bottom:none;border-radius:8px 8px 0 0;background:#e9e9ed}
+.tabs button.on{background:var(--panel);font-weight:700}
+#pane{flex:1;overflow:auto;background:var(--panel);padding:14px 16px;border-top:1px solid var(--line)}
+.sect h3{margin:14px 0 8px;font-size:15px}
+.sect h3 span{color:var(--muted);font-weight:400}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;background:#fff}
+.card:hover{border-color:var(--accent)}
+.card .ph{aspect-ratio:16/9;background:#e9e9ed;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .cap{padding:6px 8px;font-size:12px;line-height:1.45;word-break:break-all}
+.card .cap b{font-size:13px}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #eee;padding:6px 8px;text-align:left;white-space:nowrap}
+th{position:sticky;top:-14px;background:#fafafa;z-index:1}
+th.sort{cursor:pointer}
+td.num,th.num{text-align:right}
+tr.click{cursor:pointer}
+tr.click:hover td{background:#f6f6f8}
+.empty{color:var(--muted);padding:40px 10px;text-align:center;line-height:1.8}
+.msg{color:var(--muted);margin:0 0 10px;line-height:1.6;white-space:pre-line}
+.ok{color:var(--accent)}
+.warn{color:var(--warn)}
+.bad{color:var(--bad)}
+.bar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+h2{font-size:15px;margin:18px 0 8px}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:10}
+#viewer.open{display:flex}
+#viewer img{max-width:96vw;max-height:84vh;object-fit:contain;background:#111}
+#viewer .vbar{color:#fff;margin-top:12px;display:flex;gap:14px;align-items:center}
+#viewer .vbar button{background:#333;color:#fff;border-color:#555}
+#viewer .vbar button:hover{background:#444}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>写真の集計</h1>
+  <button id="btnPick" class="primary" type="button">フォルダを選ぶ</button>
+  <button id="btnLast" type="button" hidden>前回のフォルダを開く</button>
+  <button id="btnReload" type="button" disabled>読み込み直す</button>
+  <label><input type="checkbox" id="chkSub" checked> 中のフォルダも探す</label>
+  <span class="folder" id="folderName"></span>
+  <span class="note">写真はこのパソコンの中だけで読みます。ネットには送りません。（試作 <span id="ver"></span>）</span>
+  <input type="file" id="dirInput" webkitdirectory multiple hidden>
+</header>
+
+<div class="filters">
+  <input id="fName" type="search" placeholder="名前で探す（例：S-101、検査状況）" size="28">
+  <label>日付 <select id="fDate"><option value="">すべて</option></select></label>
+  <label>撮影者 <select id="fWho"><option value="">すべて</option></select></label>
+  <button id="btnClear" type="button">絞り込みを消す</button>
+  <span id="status"></span>
+  <span class="csv"><button id="btnCsv" type="button" disabled title="名前の一覧を CSV で書き出す（Excel で開けます）">一覧の CSV</button>
+  <button id="btnCsvSum" type="button" disabled title="集計を CSV で書き出す（Excel で開けます）">集計の CSV</button></span>
+</div>
+
+<main>
+  <div id="keys"></div>
+  <div id="right">
+    <div class="tabs" id="tabs">
+      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="fix">名前の付け直し</button>
+    </div>
+    <div id="pane"></div>
+  </div>
+</main>
+
+<div id="viewer" role="dialog" aria-modal="true">
+  <img id="vImg" alt="">
+  <div class="vbar"><button id="vPrev" type="button">← 前</button><span id="vInfo"></span><button id="vNext" type="button">次 →</button><button id="vClose" type="button">閉じる（Esc）</button></div>
+</div>
+
+<script>
+'use strict';
+(function () {
+  var VERSION = '0.1';
+  var $ = function (id) { return document.getElementById(id); };
+  $('ver').textContent = VERSION;
+
+  var S = {
+    root: null,          // 選んだフォルダ（File System Access の場合）
+    entries: [],         // すべての JPEG：{ name, path, handle, dir, file, p }
+    key: '',             // 左で選んだ図面番号など（'' はすべて）
+    tab: 'photos',
+    urls: [], io: null,
+    sort: { col: 'dt', desc: true },
+    view: [], vi: -1, vUrl: null,
+    fix: null            // 名前の付け直しの結果
+  };
+  var FSA = !!window.showDirectoryPicker;
+  var RE = /^([^_]+)_(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;
+  var nat = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
+
+  // ---------- ファイル名を読む ----------
+  function parseName(name) {
+    var m = RE.exec(name);
+    if (!m) return null;
+    var d = m[2], t = m[3];
+    return {
+      key: m[1], who: m[4], stamp: d + '-' + t,
+      date: d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8),
+      time: t.slice(0, 2) + ':' + t.slice(2, 4) + ':' + t.slice(4, 6)
+    };
+  }
+  function clean(s) {
+    s = (s || '').normalize('NFKC').replace(/[\\\/:*?"<>|_#%&\s]+/g, '-').replace(/^-+|-+$/g, '');
+    return s || 'なし';
+  }
+
+  // ---------- フォルダを読む ----------
+  async function scanDir(dir, path, sub, out) {
+    for await (var pair of dir.entries()) {
+      var name = pair[0], h = pair[1];
+      if (h.kind === 'directory') { if (sub) await scanDir(h, path + name + '/', sub, out); continue; }
+      if (!/\.jpe?g$/i.test(name)) continue;
+      out.push({ name: name, path: path + name, handle: h, dir: dir, file: null, p: parseName(name) });
+    }
+  }
+  async function loadFromRoot() {
+    if (!S.root) return;
+    setStatus('読み込み中…');
+    var out = [];
+    try {
+      await scanDir(S.root, '', $('chkSub').checked, out);
+    } catch (e) { setStatus('読み込めませんでした（' + msg(e) + '）'); return; }
+    setEntries(out);
+  }
+  function loadFromInput(files) {
+    var out = [];
+    Array.prototype.forEach.call(files, function (f) {
+      if (!/\.jpe?g$/i.test(f.name)) return;
+      var path = f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;
+      if (!$('chkSub').checked && path.indexOf('/') >= 0) return;
+      out.push({ name: f.name, path: path, handle: null, dir: null, file: f, p: parseName(f.name) });
+    });
+    var first = files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : '';
+    $('folderName').textContent = first ? 'フォルダ：' + first + '（見るだけ）' : '';
+    S.root = null;
+    $('btnReload').disabled = true;
+    setEntries(out);
+  }
+  function setEntries(list) {
+    list.sort(function (a, b) { return nat.compare(a.path, b.path); });
+    S.entries = list;
+    S.fix = null;
+    var good = list.filter(function (e) { return e.p; });
+    fillSelect($('fDate'), uniq(good.map(function (e) { return e.p.date; })).sort().reverse());
+    fillSelect($('fWho'), uniq(good.map(function (e) { return e.p.who; })).sort(nat.compare));
+    if (S.key && !good.some(function (e) { return e.p.key === S.key; })) S.key = '';
+    $('btnCsv').disabled = $('btnCsvSum').disabled = !good.length;
+    render();
+  }
+  function uniq(a) { var o = {}; return a.filter(function (x) { if (o[x]) return false; o[x] = 1; return true; }); }
+  function fillSelect(sel, vals) {
+    var cur = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    vals.forEach(function (v) { var o = document.createElement('option'); o.value = o.textContent = v; sel.appendChild(o); });
+    sel.value = vals.indexOf(cur) >= 0 ? cur : '';
+  }
+  async function fileOf(e) { if (!e.file) e.file = await e.handle.getFile(); return e.file; }
+
+  // ---------- 前回のフォルダを覚える ----------
+  function kv() {
+    return new Promise(function (ok, ng) {
+      var r = indexedDB.open('kokuban-shukei', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { ok(r.result); };
+      r.onerror = function () { ng(r.error); };
+    });
+  }
+  function kvSet(k, v) { return kv().then(function (db) { return new Promise(function (ok) { var t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = ok; }); }); }
+  function kvGet(k) { return kv().then(function (db) { return new Promise(function (ok) { var t = db.transaction('kv', 'readonly'), g = t.objectStore('kv').get(k); g.onsuccess = function () { ok(g.result); }; g.onerror = function () { ok(null); }; }); }); }
+
+  async function useRoot(dir) {
+    S.root = dir;
+    $('folderName').textContent = 'フォルダ：' + dir.name;
+    $('btnReload').disabled = false;
+    try { await kvSet('root', dir); } catch (e) { }
+    await loadFromRoot();
+  }
+  async function pickFolder() {
+    if (!FSA) { $('dirInput').click(); return; }
+    try {
+      var dir = await window.showDirectoryPicker({ id: 'kokuban-shukei', mode: 'read' });
+      await useRoot(dir);
+    } catch (e) { if (e && e.name !== 'AbortError') setStatus('フォルダを開けませんでした（' + msg(e) + '）'); }
+  }
+  async function openLast() {
+    var dir = await kvGet('root').catch(function () { return null; });
+    if (!dir) return;
+    try {
+      var p = await dir.queryPermission({ mode: 'read' });
+      if (p !== 'granted') p = await dir.requestPermission({ mode: 'read' });
+      if (p !== 'granted') { setStatus('フォルダを見る許可がありませんでした'); return; }
+      await useRoot(dir);
+    } catch (e) { setStatus('前回のフォルダを開けませんでした（' + msg(e) + '）'); }
+  }
+
+  // ---------- 絞り込み ----------
+  function filtered(ignoreKey) {
+    var q = $('fName').value.normalize('NFKC').trim().toUpperCase();
+    var d = $('fDate').value, w = $('fWho').value;
+    return S.entries.filter(function (e) {
+      if (!e.p) return false;
+      if (q && e.name.normalize('NFKC').toUpperCase().indexOf(q) < 0) return false;
+      if (d && e.p.date !== d) return false;
+      if (w && e.p.who !== w) return false;
+      if (!ignoreKey && S.key && e.p.key !== S.key) return false;
+      return true;
+    });
+  }
+  function groupBy(list) {
+    var g = {};
+    list.forEach(function (e) { (g[e.p.key] = g[e.p.key] || []).push(e); });
+    return g;
+  }
+
+  // ---------- 表示 ----------
+  function setStatus(t) { $('status').textContent = t; }
+  function msg(e) { return (e && (e.message || e.name)) || 'エラー'; }
+  function freeUrls() {
+    S.urls.forEach(function (u) { URL.revokeObjectURL(u); });
+    S.urls = [];
+    if (S.io) { S.io.disconnect(); S.io = null; }
+  }
+  function render() {
+    var all = S.entries.length, good = S.entries.filter(function (e) { return e.p; }).length;
+    if (all) setStatus('写真 ' + good + ' 枚' + (all - good ? '（名前の形が違う写真 ' + (all - good) + ' 枚 →「名前の付け直し」）' : ''));
+    renderKeys();
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-t') === S.tab); });
+    freeUrls();
+    var pane = $('pane');
+    pane.textContent = '';
+    if (!all) {
+      pane.appendChild(el('div', 'empty', '「フォルダを選ぶ」で、OneDrive の受け箱など、写真が入っているフォルダを選んでください。\n名前が「図面番号_撮影日時_撮影者.jpg」の写真を読みます。'));
+      return;
+    }
+    if (S.tab === 'photos') renderPhotos(pane);
+    else if (S.tab === 'list') renderList(pane);
+    else if (S.tab === 'sum') renderSum(pane);
+    else renderFix(pane);
+  }
+  function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; if (cls === 'empty') x.style.whiteSpace = 'pre-line'; return x; }
+  function renderKeys() {
+    var box = $('keys');
+    box.textContent = '';
+    var list = filtered(true), g = groupBy(list);
+    var keys = Object.keys(g).sort(nat.compare);
+    var row = function (label, n, key) {
+      var r = el('div', 'krow' + (S.key === key ? ' on' : ''));
+      r.appendChild(el('span', '', label));
+      r.appendChild(el('span', 'n', n + ' 枚'));
+      r.addEventListener('click', function () { S.key = key; render(); });
+      box.appendChild(r);
+    };
+    row('すべて', list.length, '');
+    keys.forEach(function (k) { row(k, g[k].length, k); });
+    if (S.key && !g[S.key]) row(S.key, 0, S.key);
+  }
+
+  // 写真：同じ図面をまとめて並べる
+  function renderPhotos(pane) {
+    var list = filtered(false);
+    if (!list.length) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    var g = groupBy(list), keys = Object.keys(g).sort(nat.compare);
+    S.view = [];
+    S.io = new IntersectionObserver(function (items) {
+      items.forEach(function (it) {
+        if (!it.isIntersecting) return;
+        S.io.unobserve(it.target);
+        var e = S.view[+it.target.getAttribute('data-i')];
+        fileOf(e).then(function (f) {
+          var u = URL.createObjectURL(f);
+          S.urls.push(u);
+          var img = new Image();
+          img.alt = e.name; img.src = u;
+          it.target.textContent = '';
+          it.target.appendChild(img);
+        }).catch(function () { it.target.textContent = '読めません'; });
+      });
+    }, { root: pane, rootMargin: '300px' });
+    keys.forEach(function (k) {
+      var sec = el('div', 'sect');
+      var h = el('h3', '', k + '　');
+      h.appendChild(el('span', '', g[k].length + ' 枚'));
+      sec.appendChild(h);
+      var grid = el('div', 'grid');
+      g[k].sort(function (a, b) { return a.p.stamp < b.p.stamp ? -1 : a.p.stamp > b.p.stamp ? 1 : 0; }).forEach(function (e) {
+        var i = S.view.length;
+        S.view.push(e);
+        var c = el('div', 'card');
+        var ph = el('div', 'ph', '読み込み中…');
+        ph.setAttribute('data-i', i);
+        c.appendChild(ph);
+        var cap = el('div', 'cap');
+        cap.appendChild(el('b', '', e.p.key));
+        cap.appendChild(document.createTextNode('　' + e.p.who));
+        cap.appendChild(document.createElement('br'));
+        cap.appendChild(document.createTextNode(e.p.date + ' ' + e.p.time));
+        c.appendChild(cap);
+        c.addEventListener('click', function () { openViewer(i); });
+        grid.appendChild(c);
+        S.io.observe(ph);
+      });
+      sec.appendChild(grid);
+      pane.appendChild(sec);
+    });
+  }
+
+  // 名前の一覧
+  var COLS = [['name', '名前'], ['key', '図面番号など'], ['dt', '撮影日時'], ['who', '撮影者'], ['path', '場所']];
+  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.path; }
+  function renderList(pane) {
+    var list = filtered(false).slice();
+    var c = S.sort.col, dsc = S.sort.desc ? -1 : 1;
+    list.sort(function (a, b) { return nat.compare(sortVal(a, c), sortVal(b, c)) * dsc; });
+    pane.appendChild(el('p', 'msg', list.length + ' 枚。見出しを押すと並べ替えます。行を押すと写真が出ます。'));
+    var t = el('table'), tr = el('tr');
+    COLS.forEach(function (col) {
+      var th = el('th', 'sort', col[1] + (S.sort.col === col[0] ? (S.sort.desc ? ' ▼' : ' ▲') : ''));
+      th.addEventListener('click', function () { if (S.sort.col === col[0]) S.sort.desc = !S.sort.desc; else { S.sort.col = col[0]; S.sort.desc = col[0] === 'dt'; } render(); });
+      tr.appendChild(th);
+    });
+    var thead = el('thead'); thead.appendChild(tr); t.appendChild(thead);
+    var tb = el('tbody');
+    S.view = list;
+    list.forEach(function (e, i) {
+      var r = el('tr', 'click');
+      [e.name, e.p.key, e.p.date + ' ' + e.p.time, e.p.who, e.path.indexOf('/') >= 0 ? e.path.slice(0, e.path.lastIndexOf('/')) : '（選んだフォルダ）']
+        .forEach(function (v) { r.appendChild(el('td', '', v)); });
+      r.addEventListener('click', function () { openViewer(i); });
+      tb.appendChild(r);
+    });
+    t.appendChild(tb);
+    pane.appendChild(t);
+  }
+
+  // 集計
+  function sumData() {
+    var list = filtered(true);
+    var whos = uniq(list.map(function (e) { return e.p.who; })).sort(nat.compare);
+    var g = groupBy(list), keys = Object.keys(g).sort(nat.compare);
+    var rows = keys.map(function (k) {
+      var es = g[k], by = {};
+      es.forEach(function (e) { by[e.p.who] = (by[e.p.who] || 0) + 1; });
+      var ds = es.map(function (e) { return e.p.date; }).sort();
+      return { key: k, total: es.length, by: by, first: ds[0], last: ds[ds.length - 1] };
+    });
+    var days = {};
+    list.forEach(function (e) { var d = days[e.p.date] = days[e.p.date] || { total: 0, by: {} }; d.total++; d.by[e.p.who] = (d.by[e.p.who] || 0) + 1; });
+    return { whos: whos, rows: rows, days: days, total: list.length };
+  }
+  function renderSum(pane) {
+    var s = sumData();
+    pane.appendChild(el('p', 'msg', '絞り込み（名前・日付・撮影者）に当てはまる写真 ' + s.total + ' 枚の集計です。左で図面を選んでいても、ここは全部の図面を出します。'));
+    pane.appendChild(el('h2', '', '図面ごとの枚数'));
+    var t = el('table'), hr = el('tr');
+    ['図面番号など', '合計'].concat(s.whos).concat(['最初に撮った日', '最後に撮った日']).forEach(function (h, i) { hr.appendChild(el('th', i === 1 || (i > 1 && i < 2 + s.whos.length) ? 'num' : '', h)); });
+    var th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    var tb = el('tbody');
+    s.rows.forEach(function (r) {
+      var tr = el('tr', 'click');
+      tr.appendChild(el('td', '', r.key));
+      tr.appendChild(el('td', 'num', r.total));
+      s.whos.forEach(function (w) { tr.appendChild(el('td', 'num', r.by[w] || '')); });
+      tr.appendChild(el('td', '', r.first));
+      tr.appendChild(el('td', '', r.last));
+      tr.addEventListener('click', function () { S.key = r.key; S.tab = 'photos'; render(); });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    pane.appendChild(t);
+    pane.appendChild(el('h2', '', '日ごとの枚数'));
+    var t2 = el('table'), hr2 = el('tr');
+    ['日付', '合計'].concat(s.whos).forEach(function (h, i) { hr2.appendChild(el('th', i ? 'num' : '', h)); });
+    var th2 = el('thead'); th2.appendChild(hr2); t2.appendChild(th2);
+    var tb2 = el('tbody');
+    Object.keys(s.days).sort().reverse().forEach(function (d) {
+      var tr = el('tr');
+      tr.appendChild(el('td', '', d));
+      tr.appendChild(el('td', 'num', s.days[d].total));
+      s.whos.forEach(function (w) { tr.appendChild(el('td', 'num', s.days[d].by[w] || '')); });
+      tb2.appendChild(tr);
+    });
+    t2.appendChild(tb2);
+    pane.appendChild(t2);
+  }
+
+  // ---------- 写真の中の情報を読む（EXIF・XMP） ----------
+  function ascii(v) { var s = ''; for (var i = 0; i < v.length && v[i]; i++) s += String.fromCharCode(v[i]); return s; }
+  function ucs2(v) { return new TextDecoder('utf-16le').decode(v).replace(/\u0000+$/, ''); }
+  function parseTiff(t, r) {
+    if (t.length < 8) return;
+    var le = t[0] === 0x49, dv = new DataView(t.buffer, t.byteOffset, t.byteLength);
+    var u16 = function (o) { return dv.getUint16(o, le); }, u32 = function (o) { return dv.getUint32(o, le); };
+    var SZ = { 1: 1, 2: 1, 3: 2, 4: 4, 7: 1 };
+    function readIfd(off, cb) {
+      if (off + 2 > t.length) return;
+      var n = u16(off);
+      for (var i = 0; i < n; i++) {
+        var e = off + 2 + i * 12;
+        if (e + 12 > t.length) return;
+        var tag = u16(e), type = u16(e + 2), cnt = u32(e + 4), bytes = (SZ[type] || 1) * cnt;
+        var vo = bytes <= 4 ? e + 8 : u32(e + 8);
+        if (vo + bytes > t.length) continue;
+        cb(tag, t.subarray(vo, vo + bytes), e);
+      }
+    }
+    var exifOff = 0;
+    readIfd(u32(4), function (tag, v, e) {
+      if (tag === 0x010E) r.desc = ascii(v);
+      else if (tag === 0x0132) r.dt0132 = ascii(v);
+      else if (tag === 0x9C9C) r.xpComment = ucs2(v);
+      else if (tag === 0x9C9D) r.xpAuthor = ucs2(v);
+      else if (tag === 0x8769) exifOff = u32(e + 8);
+    });
+    if (exifOff) readIfd(exifOff, function (tag, v) { if (tag === 0x9003) r.dto = ascii(v); });
+  }
+  function unxml(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
+  function xmpVal(x, name) {
+    var m = new RegExp(name + '="([^"]*)"').exec(x) || new RegExp('<' + name + '>([^<]*)</' + name + '>').exec(x);
+    return m ? unxml(m[1]) : '';
+  }
+  function parseJpegMeta(b) {
+    var r = {};
+    if (b[0] !== 0xFF || b[1] !== 0xD8) return r;
+    var p = 2, XMP = 'http://ns.adobe.com/xap/1.0/';
+    while (p + 4 < b.length && b[p] === 0xFF) {
+      var mk = b[p + 1];
+      if (mk === 0xDA || mk === 0xD9) break;
+      var len = (b[p + 2] << 8) | b[p + 3], s = p + 4, e = Math.min(p + 2 + len, b.length);
+      if (mk === 0xE1) {
+        if (ascii(b.subarray(s, s + 4)) === 'Exif' && b[s + 4] === 0) parseTiff(b.subarray(s + 6, e), r);
+        else if (ascii(b.subarray(s, s + XMP.length)) === XMP) {
+          var x = new TextDecoder().decode(b.subarray(s + XMP.length + 1, e));
+          r.dwg = xmpVal(x, 'kc:DrawingNo'); r.who = xmpVal(x, 'kc:Photographer');
+          r.create = xmpVal(x, 'xmp:CreateDate'); r.job = xmpVal(x, 'kc:JobName');
+        }
+      }
+      p = p + 2 + len;
+    }
+    return r;
+  }
+  function proposeName(r) {
+    var dwg = r.dwg || (/(?:^|;)DWG=([^;]+)/.exec(r.desc || '') || [])[1] || (/図面番号=([^、]+)/.exec(r.xpComment || '') || [])[1] || '';
+    var who = r.who || r.xpAuthor || (/撮影者=([^、]+)/.exec(r.xpComment || '') || [])[1] || '';
+    var dt = '';
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(r.create || '') ||
+      /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(r.dto || r.dt0132 || '');
+    if (m) dt = m[1] + m[2] + m[3] + '-' + m[4] + m[5] + m[6];
+    if (!dwg || !who || !dt) return { ok: false, why: !dwg && !who ? '黒板カメラの情報がない' : '情報が足りない（' + [!dwg && '図面番号', !dt && '撮影日時', !who && '撮影者'].filter(Boolean).join('・') + '）' };
+    return { ok: true, name: clean(dwg) + '_' + dt + '_' + clean(who) + '.jpg' };
+  }
+
+  // 名前の付け直し
+  function renderFix(pane) {
+    var bad = S.entries.filter(function (e) { return !e.p; });
+    if (!bad.length) { pane.appendChild(el('div', 'empty', '名前の形が違う写真はありません。')); return; }
+    pane.appendChild(el('p', 'msg', '名前が「図面番号_撮影日時_撮影者.jpg」の形でない写真が ' + bad.length + ' 枚あります（写真アプリや OneDrive の自動アップロードを通った写真など）。\n写真の中の情報（図面番号・撮影日時・撮影者）を読んで、新しい名前を出します。読むときに、クラウドにしかない写真はダウンロードされます。'));
+    var bar = el('div', 'bar');
+    var bRead = el('button', 'primary', S.fix ? '情報を読み直す' : '写真の中の情報を読む');
+    bRead.type = 'button';
+    bRead.addEventListener('click', readFix);
+    bar.appendChild(bRead);
+    var okN = S.fix ? S.fix.filter(function (f) { return f.ok && !f.conflict && !f.done; }).length : 0;
+    var bGo = el('button', 'primary', '名前を付け直す（' + okN + ' 枚）');
+    bGo.type = 'button';
+    bGo.disabled = !okN || !S.root;
+    bGo.addEventListener('click', doFix);
+    bar.appendChild(bGo);
+    if (S.fix && !S.root) bar.appendChild(el('span', 'warn', 'このブラウザ（またはこの開き方）では名前を変えられません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
+    pane.appendChild(bar);
+    var t = el('table'), hr = el('tr');
+    ['今の名前', '場所', '新しい名前', '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
+    var th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    var tb = el('tbody');
+    bad.forEach(function (e, i) {
+      var f = S.fix && S.fix[i];
+      var tr = el('tr');
+      tr.appendChild(el('td', '', e.name));
+      tr.appendChild(el('td', '', e.path.indexOf('/') >= 0 ? e.path.slice(0, e.path.lastIndexOf('/')) : '（選んだフォルダ）'));
+      tr.appendChild(el('td', '', f && f.ok ? f.name : ''));
+      var st = !f ? '' : f.done ? '直しました' : f.err ? 'できませんでした：' + f.err : !f.ok ? f.why : f.conflict ? f.conflict : 'この名前にします';
+      tr.appendChild(el('td', !f ? '' : f.done ? 'ok' : (f.err || !f.ok || f.conflict) ? 'warn' : '', st));
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    pane.appendChild(t);
+  }
+  async function readFix() {
+    var bad = S.entries.filter(function (e) { return !e.p; });
+    var names = {};
+    S.entries.forEach(function (e) { names[dirKey(e) + '\u0000' + e.name.toLowerCase()] = 1; });
+    var seenBy = {};
+    var out = [], seen = {};
+    for (var i = 0; i < bad.length; i++) {
+      setStatus('写真の中の情報を読んでいます… ' + (i + 1) + ' / ' + bad.length);
+      var e = bad[i], r;
+      try {
+        var f = await fileOf(e);
+        r = proposeName(parseJpegMeta(new Uint8Array(await f.slice(0, 262144).arrayBuffer())));
+      } catch (er) { r = { ok: false, why: '読めませんでした（' + msg(er) + '）' }; }
+      if (r.ok) {
+        var k = dirKey(e) + '\u0000' + r.name.toLowerCase();
+        if (names[k]) r.conflict = 'その名前の写真がもうある（同じ写真かもしれません。この写真はそのままにします）';
+        else if (seen[k]) r.conflict = seenBy[k] + ' と同じ名前になる（同じ写真かもしれません。この写真はそのままにします）';
+        seen[k] = 1; seenBy[k] = seenBy[k] || e.name;
+      }
+      out.push(r);
+    }
+    S.fix = out;
+    render();
+  }
+  function dirKey(e) { return e.path.indexOf('/') >= 0 ? e.path.slice(0, e.path.lastIndexOf('/')) : ''; }
+  async function renameOne(e, newName) {
+    try { await e.dir.getFileHandle(newName); throw new Error('同じ名前の写真がもうある'); }
+    catch (er) { if (er.name !== 'NotFoundError') throw er; }
+    if (typeof e.handle.move === 'function') {
+      try { await e.handle.move(newName); return; } catch (er) { if (er.name !== 'NotSupportedError' && er.name !== 'TypeError') throw er; }
+    }
+    var f = await e.handle.getFile();
+    var nh = await e.dir.getFileHandle(newName, { create: true });
+    var w = await nh.createWritable();
+    await w.write(f);
+    await w.close();
+    var nf = await nh.getFile();
+    if (nf.size !== f.size) throw new Error('コピーした写真の大きさが合いません');
+    await e.dir.removeEntry(e.name);
+  }
+  async function doFix() {
+    if (!S.root || !S.fix) return;
+    var bad = S.entries.filter(function (e) { return !e.p; });
+    var todo = [];
+    bad.forEach(function (e, i) { var f = S.fix[i]; if (f && f.ok && !f.conflict && !f.done) todo.push([e, f]); });
+    if (!todo.length) return;
+    if (!window.confirm(todo.length + ' 枚の写真の名前を付け直します。よろしいですか？\n（写真の中身は変えません。名前だけを変えます）')) return;
+    try {
+      var p = await S.root.queryPermission({ mode: 'readwrite' });
+      if (p !== 'granted') p = await S.root.requestPermission({ mode: 'readwrite' });
+      if (p !== 'granted') { setStatus('名前を変える許可がありませんでした'); return; }
+    } catch (er) { setStatus('名前を変える許可を取れませんでした（' + msg(er) + '）'); return; }
+    var ok = 0, ng = 0;
+    for (var i = 0; i < todo.length; i++) {
+      setStatus('名前を付け直しています… ' + (i + 1) + ' / ' + todo.length);
+      try { await renameOne(todo[i][0], todo[i][1].name); todo[i][1].done = true; ok++; }
+      catch (er) { todo[i][1].err = msg(er); ng++; }
+    }
+    await loadFromRoot();
+    setStatus('名前を付け直しました：' + ok + ' 枚' + (ng ? '（できなかった写真 ' + ng + ' 枚。理由はもう一度「写真の中の情報を読む」で見られます）' : ''));
+  }
+
+  // ---------- 大きく見る ----------
+  async function openViewer(i) {
+    if (i < 0 || i >= S.view.length) return;
+    S.vi = i;
+    var e = S.view[i];
+    try {
+      var f = await fileOf(e);
+      if (S.vUrl) URL.revokeObjectURL(S.vUrl);
+      S.vUrl = URL.createObjectURL(f);
+      $('vImg').src = S.vUrl;
+    } catch (er) { $('vImg').removeAttribute('src'); }
+    $('vInfo').textContent = (i + 1) + ' / ' + S.view.length + '　' + e.name;
+    $('vPrev').disabled = i === 0;
+    $('vNext').disabled = i === S.view.length - 1;
+    $('viewer').classList.add('open');
+  }
+  function closeViewer() {
+    $('viewer').classList.remove('open');
+    if (S.vUrl) { URL.revokeObjectURL(S.vUrl); S.vUrl = null; }
+  }
+
+  // ---------- CSV ----------
+  function csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function download(name, rows) {
+    var text = '\uFEFF' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+  function today() { var t = new Date(); return '' + t.getFullYear() + ('0' + (t.getMonth() + 1)).slice(-2) + ('0' + t.getDate()).slice(-2); }
+  function csvList() {
+    var list = filtered(false).slice().sort(function (a, b) { return nat.compare(a.p.key, b.p.key) || (a.p.stamp < b.p.stamp ? -1 : 1); });
+    var rows = [['名前', '図面番号など', '撮影日', '撮影時刻', '撮影者', '場所']];
+    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.date, e.p.time, e.p.who, dirKey(e)]); });
+    download('写真の一覧_' + today() + '.csv', rows);
+  }
+  function csvSum() {
+    var s = sumData();
+    var rows = [['図面番号など', '合計'].concat(s.whos).concat(['最初に撮った日', '最後に撮った日'])];
+    s.rows.forEach(function (r) { rows.push([r.key, r.total].concat(s.whos.map(function (w) { return r.by[w] || 0; })).concat([r.first, r.last])); });
+    download('写真の集計_' + today() + '.csv', rows);
+  }
+
+  // ---------- 準備 ----------
+  $('btnPick').addEventListener('click', pickFolder);
+  $('btnLast').addEventListener('click', openLast);
+  $('btnReload').addEventListener('click', loadFromRoot);
+  $('chkSub').addEventListener('change', function () { if (S.root) loadFromRoot(); });
+  $('dirInput').addEventListener('change', function () { loadFromInput(this.files); this.value = ''; });
+  ['fName', 'fDate', 'fWho'].forEach(function (id) { $(id).addEventListener(id === 'fName' ? 'input' : 'change', render); });
+  $('btnClear').addEventListener('click', function () { $('fName').value = ''; $('fDate').value = ''; $('fWho').value = ''; S.key = ''; render(); });
+  $('btnCsv').addEventListener('click', csvList);
+  $('btnCsvSum').addEventListener('click', csvSum);
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
+    b.addEventListener('click', function () { S.tab = b.getAttribute('data-t'); render(); });
+  });
+  $('vPrev').addEventListener('click', function () { openViewer(S.vi - 1); });
+  $('vNext').addEventListener('click', function () { openViewer(S.vi + 1); });
+  $('vClose').addEventListener('click', closeViewer);
+  $('viewer').addEventListener('click', function (e) { if (e.target === this) closeViewer(); });
+  document.addEventListener('keydown', function (e) {
+    if (!$('viewer').classList.contains('open')) return;
+    if (e.key === 'Escape') closeViewer();
+    else if (e.key === 'ArrowLeft') openViewer(S.vi - 1);
+    else if (e.key === 'ArrowRight') openViewer(S.vi + 1);
+  });
+  if (FSA) {
+    kvGet('root').then(function (d) { if (d) { $('btnLast').hidden = false; $('btnLast').textContent = '前回のフォルダ（' + d.name + '）を開く'; } }).catch(function () { });
+  }
+  // 試験用：決まった URL で開いたときだけ、試験の道具を出す
+  if (location.hash === '#selftest') window.__shukei = { useRoot: useRoot, state: S };
+  render();
+})();
+</script>
+</body>
+</html>
