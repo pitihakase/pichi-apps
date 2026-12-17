@@ -58,6 +58,22 @@ tr.click:hover td{background:#f6f6f8}
 .bad{color:var(--bad)}
 .bar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 h2{font-size:15px;margin:18px 0 8px}
+table.gantt{border-collapse:separate;border-spacing:0;width:auto}
+.gantt th,.gantt td{padding:0 2px;height:24px;border-bottom:1px solid #e6e6e9;border-right:1px solid #eeeef1;text-align:center;font-size:12px;white-space:nowrap}
+.gantt .s{position:sticky;background:#fff;z-index:2;text-align:left;padding:0 6px;overflow:hidden;text-overflow:ellipsis}
+.gantt th{position:sticky;background:#fafafa;z-index:1;font-weight:600}
+.gantt th.s{z-index:4;background:#fafafa}
+.gantt .num{text-align:right}
+.gantt .d{width:24px;min-width:24px;max-width:24px}
+.gantt td.on{background:#0a7f3f;color:#fff;font-weight:700}
+.gantt td.span{background:#cdebd8}
+.gantt .we{background:#f2f2f4}
+.gantt th.today{background:#ffe08a}
+.gantt td.today:not(.on){box-shadow:inset 0 0 0 1px #e0a800}
+.gantt tr.click:hover td.s{background:#f6f6f8}
+.gantt tfoot td{font-weight:700;border-top:2px solid #d2d2d7}
+.legend{display:inline-flex;gap:12px;align-items:center;color:var(--muted);font-size:12px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
 #viewer{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:10}
 #viewer.open{display:flex}
 #viewer img{max-width:96vw;max-height:84vh;object-fit:contain;background:#111}
@@ -93,7 +109,7 @@ h2{font-size:15px;margin:18px 0 8px}
   <div id="keys"></div>
   <div id="right">
     <div class="tabs" id="tabs">
-      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="move">図面ごとに分ける</button>
+      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="gantt">実績工程表</button><button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="move">図面ごとに分ける</button>
     </div>
     <div id="pane"></div>
   </div>
@@ -107,7 +123,7 @@ h2{font-size:15px;margin:18px 0 8px}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.2';
+  var VERSION = '0.3';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
 
@@ -328,6 +344,7 @@ h2{font-size:15px;margin:18px 0 8px}
     if (S.tab === 'photos') renderPhotos(pane);
     else if (S.tab === 'list') renderList(pane);
     else if (S.tab === 'sum') renderSum(pane);
+    else if (S.tab === 'gantt') renderGantt(pane);
     else if (S.tab === 'fix') renderFix(pane);
     else renderMove(pane);
   }
@@ -475,6 +492,302 @@ h2{font-size:15px;margin:18px 0 8px}
     });
     t2.appendChild(tb2);
     pane.appendChild(t2);
+  }
+
+  // ---------- 実績工程表（写真を撮った日で作る） ----------
+  var WD = '日月火水木金土';
+  function p2(n) { return ('0' + n).slice(-2); }
+  function dnum(s) { var a = s.split('-'); return Date.UTC(+a[0], +a[1] - 1, +a[2]) / 86400000; }   // 1970-01-01 からの日数
+  function dobj(n) { return new Date(n * 86400000); }
+  function dstr(n) { var d = dobj(n); return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()); }
+  function todayNum() { var t = new Date(); return Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 86400000; }
+  function isWeekend(n) { var w = dobj(n).getUTCDay(); return w === 0 || w === 6; }
+  function ganttData() {
+    var list = filtered(true);
+    if (!list.length) return null;
+    var g = groupBy(list), keys = Object.keys(g).sort(nat.compare), perDay = {};
+    var rows = keys.map(function (k) {
+      var by = {};
+      g[k].forEach(function (e) { var n = dnum(e.p.date); by[n] = (by[n] || 0) + 1; perDay[n] = (perDay[n] || 0) + 1; });
+      var ds = Object.keys(by).map(Number).sort(function (a, b) { return a - b; });
+      return { key: k, first: ds[0], last: ds[ds.length - 1], by: by, days: ds.length, total: g[k].length };
+    });
+    var today = todayNum();
+    var start = Math.min.apply(null, rows.map(function (r) { return r.first; }));
+    var end = Math.max(today, Math.max.apply(null, rows.map(function (r) { return r.last; })));
+    var capped = end - start > 400;
+    if (capped) start = end - 400;
+    return { rows: rows, start: start, end: end, today: today, capped: capped, total: list.length, perDay: perDay };
+  }
+  function filterNote() {
+    var t = [];
+    if ($('fName').value.trim()) t.push('名前「' + $('fName').value.trim() + '」');
+    if ($('fDate').value) t.push('日付 ' + $('fDate').value);
+    if ($('fWho').value) t.push('撮影者 ' + $('fWho').value);
+    return t.length ? '絞り込み：' + t.join('、') : '';
+  }
+  function renderGantt(pane) {
+    var G = ganttData();
+    if (!G) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    var bar = el('div', 'bar');
+    var bx = el('button', 'primary', '実績工程表を Excel で出す');
+    bx.type = 'button'; bx.addEventListener('click', excelGantt);
+    bar.appendChild(bx);
+    var lg = el('span', 'legend');
+    [['#0a7f3f', '写真を撮った日（数字は枚数）'], ['#cdebd8', '着手日から最終日までの間'], ['#f2f2f4', '土日']].forEach(function (x) {
+      var s1 = el('span'); var i = el('i'); i.style.background = x[0]; s1.appendChild(i); s1.appendChild(document.createTextNode(x[1])); lg.appendChild(s1);
+    });
+    bar.appendChild(lg);
+    pane.appendChild(bar);
+    pane.appendChild(el('p', 'msg', '写真を撮った日で作った工程表です（' + G.total + ' 枚）。着手日＝最初に撮った日、最終日＝最後に撮った日。行を押すと、その図面の写真を出します。' +
+      (filterNote() ? '\n' + filterNote() : '') + (G.capped ? '\n長すぎるので、最近の 400 日だけ出しています。' : '')));
+    // 左に止めておく列
+    var FIX = [['図面番号など', 110], ['着手日', 84], ['最終日', 84], ['期間(日)', 62], ['撮った日数', 76], ['枚数', 46]];
+    var lefts = [], acc = -16;   // 画面の余白（左 16px）の分だけ左へ寄せて止める
+    FIX.forEach(function (f) { lefts.push(acc); acc += f[1]; });
+    function fixCell(tag, i, text, cls) {
+      var c = el(tag, 's' + (cls ? ' ' + cls : ''), text);
+      c.style.left = lefts[i] + 'px'; c.style.minWidth = c.style.maxWidth = c.style.width = FIX[i][1] + 'px';
+      return c;
+    }
+    var t = el('table', 'gantt'), th = el('thead');
+    var r1 = el('tr'), r2 = el('tr'), r3 = el('tr');
+    [r1, r2, r3].forEach(function (r, i) { r.dataset.top = i; });
+    FIX.forEach(function (f, i) { var c = fixCell('th', i, f[0], i >= 3 ? 'num' : ''); c.rowSpan = 3; r1.appendChild(c); });
+    var n, mStart = G.start;
+    for (n = G.start; n <= G.end + 1; n++) {
+      var d = dobj(n);
+      if (n === G.end + 1 || (d.getUTCDate() === 1 && n !== G.start)) {
+        var ms = dobj(mStart), mc = el('th', '', ms.getUTCFullYear() + '年' + (ms.getUTCMonth() + 1) + '月');
+        mc.colSpan = n - mStart; mc.style.textAlign = 'left'; mc.style.paddingLeft = '6px';
+        r1.appendChild(mc); mStart = n;
+      }
+      if (n > G.end) break;
+      var we = isWeekend(n) ? ' we' : '', td = n === G.today ? ' today' : '';
+      r2.appendChild(el('th', 'd' + we + td, String(d.getUTCDate())));
+      r3.appendChild(el('th', 'd' + we + td, WD[d.getUTCDay()]));
+    }
+    th.appendChild(r1); th.appendChild(r2); th.appendChild(r3);
+    t.appendChild(th);
+    var tb = el('tbody');
+    G.rows.forEach(function (r) {
+      var tr = el('tr', 'click');
+      [r.key, dstr(r.first), dstr(r.last), r.last - r.first + 1, r.days, r.total].forEach(function (v, i) { tr.appendChild(fixCell('td', i, String(v), i >= 3 ? 'num' : '')); });
+      for (var n2 = G.start; n2 <= G.end; n2++) {
+        var c = r.by[n2], cls = 'd' + (c ? ' on' : n2 > r.first && n2 < r.last ? ' span' : isWeekend(n2) ? ' we' : '') + (n2 === G.today ? ' today' : '');
+        var cell = el('td', cls, c ? String(c) : '');
+        cell.title = r.key + '　' + dstr(n2) + '　' + (c || 0) + ' 枚';
+        tr.appendChild(cell);
+      }
+      tr.addEventListener('click', function () { S.key = r.key; S.tab = 'photos'; render(); });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    var tf = el('tfoot'), fr = el('tr');
+    fr.appendChild(fixCell('td', 0, '1日の枚数'));
+    for (var i = 1; i < FIX.length; i++) fr.appendChild(fixCell('td', i, i === FIX.length - 1 ? String(G.total) : '', 'num'));
+    for (n = G.start; n <= G.end; n++) fr.appendChild(el('td', 'd' + (isWeekend(n) ? ' we' : ''), G.perDay[n] ? String(G.perDay[n]) : ''));
+    tf.appendChild(fr); t.appendChild(tf);
+    pane.appendChild(t);
+    // 見出しを上に止める（3段）
+    requestAnimationFrame(function () {
+      var top = -14;
+      [r1, r2, r3].forEach(function (r) {
+        Array.prototype.forEach.call(r.children, function (c) { if (!(r === r1 && c.rowSpan === 3)) c.style.top = top + 'px'; });
+        if (r === r1) Array.prototype.forEach.call(r.children, function (c) { if (c.rowSpan === 3) c.style.top = '-14px'; });
+        top += r.getBoundingClientRect().height;
+      });
+    });
+  }
+
+  // ---------- Excel（.xlsx）を作る ----------
+  var CRC = (function () { var tb = new Uint32Array(256); for (var i = 0; i < 256; i++) { var c = i; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; tb[i] = c >>> 0; } return tb; })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zipStore(files) {
+    var enc = new TextEncoder(), parts = [], cen = [], off = 0;
+    files.forEach(function (f) {
+      var nm = enc.encode(f.name), d = enc.encode(f.text), crc = crc32(d);
+      var h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true);
+      h.setUint32(22, d.length, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), nm, d);
+      var c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true);
+      c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, nm.length, true);
+      c.setUint32(42, off, true);
+      cen.push(new Uint8Array(c.buffer), nm);
+      off += 30 + nm.length + d.length;
+    });
+    var csize = 0; cen.forEach(function (x) { csize += x.length; });
+    var e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, csize, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(cen, [new Uint8Array(e.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  function xe(v) { return String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function colName(i) { var s = ''; i++; while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+  // 書式の番号（styles.xml の cellXfs の順）
+  var X = { def: 0, head: 1, text: 2, date: 3, num: 4, grid: 5, on: 6, span: 7, we: 8, today: 9, title: 10, headWe: 11, bold: 12, note: 13 };
+  var STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy/mm/dd"/></numFmts>' +
+    '<fonts count="5">' +
+    '<font><sz val="10"/><name val="Meiryo UI"/><family val="3"/><charset val="128"/></font>' +
+    '<font><b/><sz val="10"/><name val="Meiryo UI"/><family val="3"/><charset val="128"/></font>' +
+    '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Meiryo UI"/><family val="3"/><charset val="128"/></font>' +
+    '<font><b/><sz val="14"/><name val="Meiryo UI"/><family val="3"/><charset val="128"/></font>' +
+    '<font><sz val="9"/><color rgb="FF6E6E73"/><name val="Meiryo UI"/><family val="3"/><charset val="128"/></font>' +
+    '</fonts>' +
+    '<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF0A7F3F"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFCDEBD8"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F4"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFEFEFEF"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFE08A"/><bgColor indexed="64"/></patternFill></fill>' +
+    '</fills>' +
+    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
+    '<border><left style="thin"><color rgb="FFD9D9D9"/></left><right style="thin"><color rgb="FFD9D9D9"/></right><top style="thin"><color rgb="FFD9D9D9"/></top><bottom style="thin"><color rgb="FFD9D9D9"/></bottom><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="14">' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="1" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+    '</cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  // rows: [[{v, s, t:'s'|'n'}...]...]（null は空のマス）。opt: { widths, freeze:[col,row], merges, filter, heights, landscape }
+  function sheetXml(rows, opt) {
+    var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+    x += '<sheetViews><sheetView workbookViewId="0"' + (opt.zoom ? ' zoomScale="' + opt.zoom + '" zoomScaleNormal="' + opt.zoom + '"' : '') + '>';
+    if (opt.freeze) {
+      var fc = opt.freeze[0], fr = opt.freeze[1], ap = fc && fr ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight';
+      x += '<pane' + (fc ? ' xSplit="' + fc + '"' : '') + (fr ? ' ySplit="' + fr + '"' : '') + ' topLeftCell="' + colName(fc) + (fr + 1) + '" activePane="' + ap + '" state="frozen"/>';
+    }
+    x += '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/>';
+    if (opt.widths) {
+      x += '<cols>';
+      opt.widths.forEach(function (w, i) { x += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; });
+      x += '</cols>';
+    }
+    x += '<sheetData>';
+    rows.forEach(function (row, ri) {
+      var h = opt.heights && opt.heights[ri];
+      x += '<row r="' + (ri + 1) + '"' + (h ? ' ht="' + h + '" customHeight="1"' : '') + '>';
+      row.forEach(function (c, ci) {
+        if (!c) return;
+        var ref = colName(ci) + (ri + 1), st = c.s ? ' s="' + c.s + '"' : '';
+        if (c.v === '' || c.v == null) x += '<c r="' + ref + '"' + st + '/>';
+        else if (typeof c.v === 'number') x += '<c r="' + ref + '"' + st + '><v>' + c.v + '</v></c>';
+        else x += '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + xe(c.v) + '</t></is></c>';
+      });
+      x += '</row>';
+    });
+    x += '</sheetData>';
+    if (opt.filter) x += '<autoFilter ref="' + opt.filter + '"/>';
+    if (opt.merges && opt.merges.length) {
+      x += '<mergeCells count="' + opt.merges.length + '">';
+      opt.merges.forEach(function (m) { x += '<mergeCell ref="' + m + '"/>'; });
+      x += '</mergeCells>';
+    }
+    x += '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>';
+    x += '<pageSetup paperSize="9" orientation="' + (opt.landscape ? 'landscape' : 'portrait') + '"/>';
+    return x + '</worksheet>';
+  }
+  function xlsxBlob(sheets) {   // sheets: [{ name, xml }]
+    var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+    var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>';
+    var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+    var files = [];
+    sheets.forEach(function (sh, i) {
+      ct += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+      wb += '<sheet name="' + xe(sh.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+      rels += '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+      files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: sh.xml });
+    });
+    var defNames = '';
+    sheets.forEach(function (sh, i) { if (sh.filter) defNames += '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xe(sh.name) + '\'!' + sh.filter.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2') + '</definedName>'; });
+    wb += '</sheets>' + (defNames ? '<definedNames>' + defNames + '</definedNames>' : '') + '</workbook>';
+    rels += '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    ct += '</Types>';
+    return zipStore([
+      { name: '[Content_Types].xml', text: ct },
+      { name: '_rels/.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: 'xl/workbook.xml', text: wb },
+      { name: 'xl/_rels/workbook.xml.rels', text: rels },
+      { name: 'xl/styles.xml', text: STYLES }
+    ].concat(files));
+  }
+  function serial(n) { return n + 25569; }   // Excel の日付の数（1899-12-30 から）
+  function excelGantt() {
+    var G = ganttData();
+    if (!G) return;
+    var nd = G.end - G.start + 1, F = 6, rows = [], merges = [];
+    var folders = [S.root && S.root.name, S.dest && '移す先 ' + S.dest.name].filter(Boolean).join('、');
+    rows.push([{ v: '実績工程表', s: X.title }]);
+    rows.push([{ v: '作成日 ' + dstr(G.today) + '　写真 ' + G.total + ' 枚' + (folders ? '（' + folders + '）' : '') + (filterNote() ? '　' + filterNote() : '') + '　着手日＝最初に撮った日、最終日＝最後に撮った日。緑のマスは写真を撮った日で、数字は枚数' + (G.capped ? '　※最近の 400 日だけ' : ''), s: X.note }]);
+    var h1 = [], h2 = [], h3 = [];
+    ['図面番号など', '着手日', '最終日', '期間(日)', '撮った日数', '枚数'].forEach(function (t, i) {
+      h1.push({ v: t, s: X.head }); h2.push({ v: '', s: X.head }); h3.push({ v: '', s: X.head });
+      merges.push(colName(i) + '3:' + colName(i) + '5');
+    });
+    var mStart = 0;
+    for (var j = 0; j <= nd; j++) {
+      var n = G.start + j;
+      if (j === nd || (dobj(n).getUTCDate() === 1 && j !== 0)) {
+        var ms = dobj(G.start + mStart);
+        h1[F + mStart] = { v: ms.getUTCFullYear() + '年' + (ms.getUTCMonth() + 1) + '月', s: X.head };
+        for (var q = mStart + 1; q < j; q++) h1[F + q] = { v: '', s: X.head };
+        if (j - mStart > 1) merges.push(colName(F + mStart) + '3:' + colName(F + j - 1) + '3');
+        mStart = j;
+      }
+      if (j === nd) break;
+      var hs = n === G.today ? X.today : isWeekend(n) ? X.headWe : X.head;
+      h2[F + j] = { v: dobj(n).getUTCDate(), s: hs };
+      h3[F + j] = { v: WD[dobj(n).getUTCDay()], s: hs };
+    }
+    rows.push(h1, h2, h3);
+    G.rows.forEach(function (r) {
+      var row = [{ v: r.key, s: X.text }, { v: serial(r.first), s: X.date }, { v: serial(r.last), s: X.date },
+        { v: r.last - r.first + 1, s: X.num }, { v: r.days, s: X.num }, { v: r.total, s: X.num }];
+      for (var j2 = 0; j2 < nd; j2++) {
+        var n2 = G.start + j2, c = r.by[n2];
+        row.push(c ? { v: c, s: X.on } : { v: '', s: n2 > r.first && n2 < r.last ? X.span : isWeekend(n2) ? X.we : X.grid });
+      }
+      rows.push(row);
+    });
+    var tot = [{ v: '1日の枚数', s: X.bold }, { v: '', s: X.grid }, { v: '', s: X.grid }, { v: '', s: X.grid }, { v: '', s: X.grid }, { v: G.total, s: X.bold }];
+    for (var j3 = 0; j3 < nd; j3++) { var n3 = G.start + j3; tot.push({ v: G.perDay[n3] || '', s: isWeekend(n3) ? X.headWe : X.bold }); }
+    rows.push(tot);
+    var widths = [16, 11, 11, 8, 10, 6];
+    for (var w = 0; w < nd; w++) widths.push(3.6);
+    var heights = [24, 18];
+    var s1 = sheetXml(rows, { widths: widths, freeze: [F, 5], merges: merges, heights: heights, landscape: true });
+    // 2枚目：写真の一覧
+    var list = filtered(true).slice().sort(function (a, b) { return nat.compare(a.p.key, b.p.key) || (a.p.stamp < b.p.stamp ? -1 : 1); });
+    var r2 = [[{ v: '名前', s: X.head }, { v: '図面番号など', s: X.head }, { v: '撮影日', s: X.head }, { v: '撮影時刻', s: X.head }, { v: '撮影者', s: X.head }, { v: '場所', s: X.head }]];
+    list.forEach(function (e) { r2.push([{ v: e.name, s: X.text }, { v: e.p.key, s: X.text }, { v: serial(dnum(e.p.date)), s: X.date }, { v: e.p.time, s: X.grid }, { v: e.p.who, s: X.text }, { v: e.loc, s: X.text }]); });
+    var flt = 'A1:F' + (list.length + 1);
+    var s2 = sheetXml(r2, { widths: [36, 14, 12, 10, 12, 24], freeze: [0, 1], filter: flt });
+    var blob = xlsxBlob([{ name: '実績工程表', xml: s1 }, { name: '写真の一覧', xml: s2, filter: flt }]);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '実績工程表_' + today() + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
 
   // ---------- 写真の中の情報を読む（EXIF・XMP） ----------
