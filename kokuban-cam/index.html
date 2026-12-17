@@ -170,6 +170,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     <div class="meta"><b id="reviewName"></b><br><span id="reviewInfo"></span></div>
     <div class="grow"></div>
     <button id="btnShare" class="primary" type="button">受け箱に保存</button>
+    <button id="btnShareSheet" type="button" hidden>共有の画面で保存</button>
     <button id="btnRetake" type="button">撮り直す</button>
     <button id="btnDownload" class="sub" type="button">共有できないときは、ここからダウンロード</button>
   </div>
@@ -186,6 +187,15 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     <p>どこで撮ったかを、写真の中の情報に入れます。はじめに位置情報を使ってよいか聞かれたら「許可」を押してください。建物の中では少しずれることがあります。</p>
     <div class="err" id="settingsErr"></div>
     <p id="camInfo"></p>
+    <div id="msBox" hidden>
+      <label>OneDrive に直接保存（試し）</label>
+      <p id="msStatus">サインインしていません</p>
+      <div class="row">
+        <button id="btnMsSignIn" class="primary" type="button">Microsoft でサインイン</button>
+        <button id="btnMsSignOut" type="button" hidden>サインアウト</button>
+      </div>
+      <p>サインインすると、「受け箱に保存」で OneDrive の「工事写真_受け箱」に直接入ります。共有の画面は出ません。</p>
+    </div>
   </div>
 </div>
 
@@ -1224,6 +1234,169 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     else if (state.d) touchRecent(state.d);
   }
 
+  // ---------- Microsoft のサインインと OneDrive への直接保存（試し） ----------
+  // clientId と tenantId は、会社の Microsoft 365 に登録したアプリの ID（合言葉ではない）。空のあいだは使わない
+  var MS = { clientId: '', tenantId: '', folder: '工事写真_受け箱', scopes: ['User.Read', 'Files.ReadWrite'] };
+  var ms = { app: null, account: null, ready: null, folderOk: false };
+  var REDIRECT_KEY = 'kc.redirectState';
+
+  function msConfigured() { return !!(MS.clientId && MS.tenantId); }
+  function msErr(e) { return (e && (e.errorCode || e.message || e.name)) || 'エラー'; }
+  function loadScript(src) {
+    return new Promise(function (ok, ng) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = ok;
+      s.onerror = function () { ng(new Error('読み込めませんでした：' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function currentHash() {
+    var q = new URLSearchParams();
+    ['j', 'n', 'd', 'p'].forEach(function (k) { if (state[k]) q.set(k, state[k]); });
+    var h = q.toString().replace(/\+/g, '%20');
+    return h ? '#' + h : '';
+  }
+  // サインインで別のページへ行って戻ってくるあいだ、黒板の中身をなくさない
+  function saveForRedirect() {
+    try { sessionStorage.setItem(REDIRECT_KEY, JSON.stringify({ j: state.j, n: state.n, d: state.d, p: state.p, hash: currentHash() })); } catch (e) { }
+  }
+  function readRedirectState() {
+    try { var v = sessionStorage.getItem(REDIRECT_KEY); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function finishRedirect() {
+    var saved = readRedirectState();
+    if (!saved) return;
+    try { sessionStorage.removeItem(REDIRECT_KEY); } catch (e) { }
+    history.replaceState(null, '', location.pathname + location.search + (saved.hash || ''));
+  }
+
+  function msRefreshUI() {
+    var on = msConfigured();
+    $('msBox').hidden = !on;
+    var signed = !!(on && ms.account);
+    $('msStatus').textContent = signed ? 'サインイン中：' + ms.account.username : 'サインインしていません';
+    $('btnMsSignIn').hidden = signed;
+    $('btnMsSignOut').hidden = !signed;
+    if (!state.uploading) $('btnShare').textContent = signed ? '受け箱に保存（自動）' : '受け箱に保存';
+    $('btnShareSheet').hidden = !signed;
+  }
+
+  function msInit() {
+    if (!msConfigured()) { finishRedirect(); return Promise.resolve(null); }
+    if (ms.ready) return ms.ready;
+    ms.ready = loadScript('msal-browser.min.js?v=3.30.0').then(function () {
+      ms.app = new msal.PublicClientApplication({
+        auth: {
+          clientId: MS.clientId,
+          authority: 'https://login.microsoftonline.com/' + MS.tenantId,
+          redirectUri: location.origin + location.pathname,
+          navigateToLoginRequestUrl: false
+        },
+        cache: { cacheLocation: 'localStorage' }
+      });
+      return ms.app.initialize();
+    }).then(function () {
+      return ms.app.handleRedirectPromise();
+    }).then(function (res) {
+      if (res && res.account) ms.app.setActiveAccount(res.account);
+      var acc = ms.app.getActiveAccount() || ms.app.getAllAccounts()[0] || null;
+      if (acc) ms.app.setActiveAccount(acc);
+      ms.account = acc;
+      finishRedirect();
+      msRefreshUI();
+      if (res && res.account) toast('サインインしました（' + res.account.username + '）');
+      return ms.account;
+    }).catch(function (e) {
+      finishRedirect();
+      msRefreshUI();
+      toast('サインインできませんでした（' + msErr(e) + '）');
+      return null;
+    });
+    return ms.ready;
+  }
+
+  function msSignIn() {
+    msInit().then(function () {
+      if (!ms.app) return;
+      saveForRedirect();
+      return ms.app.loginRedirect({ scopes: MS.scopes, prompt: 'select_account' });
+    }).catch(function (e) { toast('サインインを始められませんでした（' + msErr(e) + '）'); });
+  }
+  function msSignOut() {
+    if (!ms.app || !ms.account) return;
+    var acc = ms.account;
+    ms.account = null; ms.folderOk = false;
+    ms.app.logoutRedirect({ account: acc, onRedirectNavigate: function () { return false; } })
+      .catch(function () { }).then(function () { msRefreshUI(); toast('この iPhone のサインインを消しました'); });
+    msRefreshUI();
+  }
+
+  function getToken() {
+    return ms.app.acquireTokenSilent({ scopes: MS.scopes, account: ms.account }).then(function (r) {
+      return r.accessToken;
+    }).catch(function (e) {
+      if (e instanceof msal.InteractionRequiredAuthError) {
+        saveForRedirect();
+        ms.app.acquireTokenRedirect({ scopes: MS.scopes, account: ms.account });
+        throw new Error('もう一度サインインが要ります');
+      }
+      throw e;
+    });
+  }
+  function graph(token, method, path, body, type) {
+    var headers = { Authorization: 'Bearer ' + token };
+    if (type) headers['Content-Type'] = type;
+    return fetch('https://graph.microsoft.com/v1.0' + path, { method: method, headers: headers, body: body }).then(function (r) {
+      if (r.ok) return r.status === 204 ? null : r.json();
+      return r.text().then(function (t) {
+        var msg = 'HTTP ' + r.status;
+        try { var j = JSON.parse(t); if (j.error) msg += ' ' + (j.error.code || '') + ' ' + (j.error.message || ''); } catch (e) { }
+        var err = new Error(msg); err.status = r.status; throw err;
+      });
+    });
+  }
+  function ensureFolder(token) {
+    if (ms.folderOk) return Promise.resolve();
+    return graph(token, 'GET', '/me/drive/root:/' + encodeURIComponent(MS.folder)).catch(function (e) {
+      if (e.status !== 404) throw e;
+      return graph(token, 'POST', '/me/drive/root/children',
+        JSON.stringify({ name: MS.folder, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }), 'application/json');
+    }).then(function () { ms.folderOk = true; });
+  }
+  function uploadFile(file) {
+    return getToken().then(function (token) {
+      return ensureFolder(token).then(function () {
+        return graph(token, 'PUT', '/me/drive/root:/' + encodeURIComponent(MS.folder) + '/' + encodeURIComponent(file.name) +
+          ':/content?@microsoft.graph.conflictBehavior=rename', file, 'image/jpeg');
+      });
+    });
+  }
+
+  // 「受け箱に保存」：サインインしていれば OneDrive へ直接、していなければ共有の画面へ
+  function saveLast() {
+    if (!(ms.account && msConfigured())) { shareLast(); return; }
+    var f = state.last && state.last.file;
+    if (!f || state.uploading) return;
+    state.uploading = true;
+    $('btnShare').disabled = true;
+    $('btnShare').textContent = '保存中…';
+    uploadFile(f).then(function (item) {
+      closeReview();
+      var L = state.last;
+      L.saved = true;
+      if (L.idP) L.idP.then(function (id) { if (id) markSaved(id); });
+      addCount(state.last.d);
+      refreshInfo();
+      toast('OneDrive の受け箱に入りました：' + ((item && item.name) || f.name) + '（' + progressText(state.last.d) + '）');
+    }).catch(function (e) {
+      toast('OneDrive に保存できませんでした（' + msErr(e) + '）。「共有の画面で保存」でも試せます。');
+    }).then(function () {
+      state.uploading = false;
+      $('btnShare').disabled = false;
+      msRefreshUI();
+    });
+  }
+
   // ---------- 設定・黒板の入力 ----------
   function openSettings(msg) {
     $('inWho').value = who();
@@ -1384,7 +1557,10 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   $('btnViewShare').addEventListener('click', shareCopy);
   $('btnViewDelete').addEventListener('click', deleteCurrentCopy);
   $('btnViewClose').addEventListener('click', closeViewer);
-  $('btnShare').addEventListener('click', shareLast);
+  $('btnShare').addEventListener('click', saveLast);
+  $('btnShareSheet').addEventListener('click', shareLast);
+  $('btnMsSignIn').addEventListener('click', msSignIn);
+  $('btnMsSignOut').addEventListener('click', msSignOut);
   $('btnDownload').addEventListener('click', downloadLast);
 
   var v = $('video');
@@ -1402,10 +1578,14 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   setInterval(drawOverlay, 20000);
 
   readHash();
+  var back = readRedirectState();
+  if (back) { state.j = back.j || ''; state.n = back.n || ''; state.d = back.d || ''; state.p = back.p || ''; }
   afterHash();
   refreshInfo();
   startCamera();
   startGeo();
+  msRefreshUI();
+  msInit();
   if (!who()) openSettings('はじめに、撮影者の名前を入れてください。');
   else if (!state.d) openPick();
 })();
