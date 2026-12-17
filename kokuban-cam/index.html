@@ -85,6 +85,11 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 .addrow input{flex:1;min-width:0}
 .addrow button{flex:none}
 .empty{color:var(--muted);font-size:14px;padding:14px 4px}
+.recent{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.recent[hidden]{display:none}
+.recent .lbl{color:var(--muted);font-size:13px;margin-right:2px}
+.recent button{min-height:34px;padding:4px 14px;font-size:14px;border-radius:17px;background:#3a3a3c}
+.recent button.cur{background:var(--accent);color:#000;font-weight:700}
 #side .info .prog{display:block;margin-top:4px;color:#fff;font-size:12px}
 
 /* 撮ったあとの確認 */
@@ -191,6 +196,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
         <button type="button" data-f="todo" class="on">未完了</button><button type="button" data-f="done">完了</button><button type="button" data-f="all">すべて</button>
       </div>
     </div>
+    <div id="pickRecent" class="recent" hidden></div>
     <div id="pickList" class="picklist"></div>
     <div class="addrow">
       <input id="pickAdd" type="text" autocomplete="off" placeholder="一覧にない図面番号（この iPhone に仮に追加）">
@@ -223,7 +229,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.5';
+  var VERSION = '0.5.1';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -304,7 +310,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function loadJSON(k, def) { try { var v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
   function saveJSON(k, v) { try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) { } }
   // この iPhone の記録：完了の印、保存した枚数（撮影者ごと・図面ごと）、仮に足した図面番号
-  var rec = { done: loadJSON('done', {}), count: loadJSON('count2', {}), temp: loadJSON('temp', []) };
+  var rec = { done: loadJSON('done', {}), count: loadJSON('count2', {}), temp: loadJSON('temp', []), recent: loadJSON('recent', []) };
   var official = {};
   PROJECT.drawings.forEach(function (x) { official[dkey(x.d)] = x; });
   (function () { // 正式な一覧に入った仮の番号は、自動で正式なものに置き換える
@@ -313,8 +319,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     if (rec.temp.length !== n) saveJSON('temp', rec.temp);
   })();
   function allDrawings() {
-    return PROJECT.drawings.map(function (x) { return { d: x.d, need: x.need || 0, temp: false }; })
-      .concat(rec.temp.map(function (d) { return { d: d, need: 0, temp: true }; }));
+    // 仮に足した項目（検査状況など）を上に出して、切り替えやすくする
+    return rec.temp.map(function (d) { return { d: d, need: 0, temp: true }; })
+      .concat(PROJECT.drawings.map(function (x) { return { d: x.d, need: x.need || 0, temp: false }; }));
   }
   function findDrawing(d) {
     var k = dkey(d);
@@ -915,6 +922,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       if (pickFilter === 'done') return isDone(x.d);
       return true;
     });
+    renderRecent();
     var box = $('pickList');
     box.textContent = '';
     if (!list.length) {
@@ -957,9 +965,36 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     $('pickErr').textContent = '';
     renderPick();
     $('sheetPick').classList.add('open');
+    $('sheetPick').querySelector('.panel').scrollTop = 0;
   }
   function closePick() { $('sheetPick').classList.remove('open'); }
+  // 最近使った図面・項目（新しい順に6つまで）
+  function touchRecent(d) {
+    var k = dkey(d);
+    if (!k) return;
+    rec.recent = [d].concat(rec.recent.filter(function (x) { return dkey(x) !== k; })).slice(0, 6);
+    saveJSON('recent', rec.recent);
+  }
+  function renderRecent() {
+    var box = $('pickRecent');
+    box.textContent = '';
+    var list = rec.recent.map(findDrawing).filter(Boolean);
+    box.hidden = !list.length;
+    if (!list.length) return;
+    var l = document.createElement('span');
+    l.className = 'lbl'; l.textContent = '最近使った：';
+    box.appendChild(l);
+    list.forEach(function (x) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = x.d + (x.temp ? '（仮）' : '');
+      if (dkey(x.d) === dkey(state.d)) b.className = 'cur';
+      b.addEventListener('click', function () { selectDrawing(x.d); });
+      box.appendChild(b);
+    });
+  }
   function selectDrawing(d) {
+    touchRecent(d);
     state.d = d; state.n = PROJECT.name; state.p = '';
     closePick();
     refreshInfo();
@@ -1008,6 +1043,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function afterHash() {
     if (!state.n) state.n = PROJECT.name;
     if (state.d && !findDrawing(state.d)) toast('図面 ' + state.d + ' は一覧にありません。QR を確かめてください。');
+    else if (state.d) touchRecent(state.d);
   }
 
   // ---------- 設定・黒板の入力 ----------
