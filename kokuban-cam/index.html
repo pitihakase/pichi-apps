@@ -190,7 +190,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.3.1';
+  var VERSION = '0.4';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -254,7 +254,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 
   function boardData(t) {
     return {
-      name: state.n, dwg: state.d, date: stamp(t).date, who: who()
+      name: state.n, dwg: state.d, no: nextNo(state.d), date: stamp(t).date, who: who()
     };
   }
 
@@ -270,8 +270,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function dkey(s) { return (s || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase(); }
   function loadJSON(k, def) { try { var v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
   function saveJSON(k, v) { try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) { } }
-  // この iPhone の記録：完了の印、保存した枚数、仮に足した図面番号
-  var rec = { done: loadJSON('done', {}), count: loadJSON('count', {}), temp: loadJSON('temp', []) };
+  // この iPhone の記録：完了の印、保存した枚数（撮影者ごと・図面ごと）、仮に足した図面番号
+  var rec = { done: loadJSON('done', {}), count: loadJSON('count2', {}), temp: loadJSON('temp', []) };
   var official = {};
   PROJECT.drawings.forEach(function (x) { official[dkey(x.d)] = x; });
   (function () { // 正式な一覧に入った仮の番号は、自動で正式なものに置き換える
@@ -290,22 +290,24 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     for (var i = 0; i < rec.temp.length; i++) if (dkey(rec.temp[i]) === k) return { d: rec.temp[i], need: 0, temp: true };
     return null;
   }
-  function countOf(d) { return rec.count[dkey(d)] || 0; }
+  function countKey(d) { return dkey(who()) + '|' + dkey(d); }
+  function countOf(d) { return d ? (rec.count[countKey(d)] || 0) : 0; }
+  function nextNo(d) { return d ? countOf(d) + 1 : 0; }
   function isDone(d) { return !!rec.done[dkey(d)]; }
   function progressText(d) {
     if (!d) return '';
     var x = findDrawing(d), n = countOf(d);
-    var s = 'この iPhone：' + n + (x && x.need ? ' / ' + x.need : '') + ' 枚';
+    var s = '自分：' + n + (x && x.need ? ' / ' + x.need : '') + ' 枚（次は ' + (n + 1) + '枚目）';
     if (isDone(d)) s += '・完了';
     else if (!x) s += '・一覧にない';
     else if (x.temp) s += '・仮';
     return s;
   }
   function addCount(d) {
-    var k = dkey(d);
-    if (!k) return;
+    if (!dkey(d)) return;
+    var k = countKey(d);
     rec.count[k] = (rec.count[k] || 0) + 1;
-    saveJSON('count', rec.count);
+    saveJSON('count2', rec.count);
   }
 
   // ---------- 黒板を描く（画面のプレビューと写真の両方で使う） ----------
@@ -373,7 +375,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function drawBoard(ctx, W, H, d) {
     var r = boardRect(W, H);
     // 行の高さの割合：工事名は2行まで入るよう高め
-    var rows = [['工事名称', d.name, 1.4, 2], ['図面番号', d.dwg, 1, 1], ['日付', d.date, 1, 1], ['撮影者', d.who, 1, 1]];
+    var dwg = d.dwg ? d.dwg + (d.no ? '　' + d.no + '枚目' : '') : '';
+    var rows = [['工事名称', d.name, 1.4, 2], ['図面番号', dwg, 1, 1], ['日付', d.date, 1, 1], ['撮影者', d.who, 1, 1]];
     var unit = r.h / rows.reduce(function (a, b) { return a + b[2]; }, 0);
     var lw = Math.max(1, r.w * 0.005);
     var labelW = r.w * 0.31, pad = unit * 0.16;
@@ -575,7 +578,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       ' xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:kc="' + XMP_NS + '"' +
       ' xmp:CreateDate="' + xmlEsc(m.st.iso) + '" xmp:CreatorTool="' + xmlEsc(SOFTWARE) + '"' +
       (m.j ? ' kc:JobNo="' + xmlEsc(m.j) + '"' : '') + ' kc:JobName="' + xmlEsc(d.name) + '" kc:DrawingNo="' + xmlEsc(d.dwg) + '"' +
-      ' kc:Member="' + xmlEsc(m.p) + '" kc:Photographer="' + xmlEsc(d.who) + '">' +
+      ' kc:Member="' + xmlEsc(m.p) + '" kc:No="' + xmlEsc(d.no) + '" kc:Photographer="' + xmlEsc(d.who) + '">' +
       '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">' + xmlEsc(m.title) + '</rdf:li></rdf:Alt></dc:title>' +
       '<dc:creator><rdf:Seq><rdf:li>' + xmlEsc(d.who) + '</rdf:li></rdf:Seq></dc:creator>' +
       '</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>';
@@ -632,14 +635,14 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
           st: st, W: W, H: H, d: d, j: state.j, p: state.p,
           desc: 'DWG=' + asciiPart(state.d) + (state.p ? ';PART=' + asciiPart(state.p) : ''),
           title: [state.d, state.p].filter(Boolean).join(' '),
-          comment: '工事名称=' + d.name + '、図面番号=' + d.dwg +
+          comment: '工事名称=' + d.name + '、図面番号=' + d.dwg + '、' + d.no + '枚目' +
             (state.p ? '、部材=' + state.p : '') + '、撮影日時=' + st.exif + '、撮影者=' + d.who
         };
         var bytes = addMeta(new Uint8Array(buf), m);
         var name = fileName(t);
         var file = new File([bytes], name, { type: 'image/jpeg', lastModified: t.getTime() });
         if (state.last) URL.revokeObjectURL(state.last.url);
-        state.last = { file: file, name: name, url: URL.createObjectURL(file), W: W, H: H, d: state.d };
+        state.last = { file: file, name: name, url: URL.createObjectURL(file), W: W, H: H, d: state.d, no: d.no };
         done();
         showReview();
       }).catch(function (e) { done('写真を作れませんでした（' + e.message + '）'); });
@@ -657,7 +660,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var L = state.last;
     $('reviewImg').src = L.url;
     $('reviewName').textContent = L.name;
-    $('reviewInfo').textContent = L.W + '×' + L.H + '・' + (L.file.size / 1048576).toFixed(1) + 'MB';
+    $('reviewInfo').textContent = (L.d ? L.d + ' ' + L.no + '枚目・' : '') + L.W + '×' + L.H + '・' + (L.file.size / 1048576).toFixed(1) + 'MB';
     $('review').classList.add('open');
   }
   function closeReview() { $('review').classList.remove('open'); }
@@ -718,7 +721,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       ct.className = 'ct';
       var n = countOf(x.d), nb = document.createElement('b');
       nb.textContent = n + (x.need ? ' / ' + x.need : '') + ' 枚';
-      ct.appendChild(document.createTextNode('この iPhone '));
+      ct.appendChild(document.createTextNode('自分 '));
       ct.appendChild(nb);
       if (x.need && n >= x.need && !isDone(x.d)) ct.appendChild(document.createTextNode('　枚数は足りています'));
       var done = document.createElement('button');
