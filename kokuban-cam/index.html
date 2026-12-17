@@ -132,9 +132,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     <div class="head"><h2>黒板の中身</h2><button id="btnBoardCancel" type="button">やめる</button><button id="btnBoardSave" class="primary" type="button">決定</button></div>
     <p id="boardHint">QR を読むと自動で入ります。ここで直すこともできます。</p>
     <div class="grid">
-      <div><label for="inJ">工事番号（写真の名前に使う）</label><input id="inJ" type="text" autocomplete="off" placeholder="例：K2026-015"></div>
-      <div><label for="inD">図面番号</label><input id="inD" type="text" autocomplete="off" placeholder="例：S-101"></div>
-      <div class="wide"><label for="inN">工事名</label><input id="inN" type="text" autocomplete="off" placeholder="例：○○倉庫新築工事"></div>
+      <div class="wide"><label for="inN">工事名称</label><input id="inN" type="text" autocomplete="off" placeholder="例：○○倉庫新築工事"></div>
+      <div><label for="inD">図面番号（写真の名前に使う）</label><input id="inD" type="text" autocomplete="off" placeholder="例：S-101"></div>
     </div>
     <div class="err" id="boardErr"></div>
   </div>
@@ -150,7 +149,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.1';
+  var VERSION = '0.2';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -283,7 +282,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function drawBoard(ctx, W, H, d) {
     var r = boardRect(W, H);
     // 行の高さの割合：工事名は2行まで入るよう高め
-    var rows = [['工事名', d.name, 1.4, 2], ['図面番号', d.dwg, 1, 1], ['日付', d.date, 1, 1]];
+    var rows = [['工事名称', d.name, 1.4, 2], ['図面番号', d.dwg, 1, 1], ['日付', d.date, 1, 1], ['撮影者', d.who, 1, 1]];
     var unit = r.h / rows.reduce(function (a, b) { return a + b[2]; }, 0);
     var lw = Math.max(1, r.w * 0.005);
     var labelW = r.w * 0.31, pad = unit * 0.16;
@@ -343,7 +342,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   }
 
   function refreshInfo() {
-    var main = [state.j, state.d, state.p].filter(Boolean).join(' ・ ');
+    var main = [state.d, state.p].filter(Boolean).join(' ・ ');
     $('infoMain').textContent = main || 'QR を読んでください';
     $('infoSub').textContent = state.n || (main ? '' : '「黒板を直す」から手で入れることもできます');
     $('btnCorner').firstChild.nodeValue = isFree() ? '自由' : CORNERS[state.corner][1];
@@ -397,7 +396,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     return s || 'なし';
   }
   function fileName(t) {
-    return clean(state.j) + '_' + clean(state.d) + '_' + stamp(t).file + '_' + clean(who()) + '.jpg';
+    return clean(state.d) + '_' + stamp(t).file + '_' + clean(who()) + '.jpg';
   }
 
   // ---------- 写真の中に情報を書き込む（EXIF と XMP） ----------
@@ -483,7 +482,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       '<rdf:Description rdf:about=""' +
       ' xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:kc="' + XMP_NS + '"' +
       ' xmp:CreateDate="' + xmlEsc(m.st.iso) + '" xmp:CreatorTool="' + xmlEsc(SOFTWARE) + '"' +
-      ' kc:JobNo="' + xmlEsc(m.j) + '" kc:JobName="' + xmlEsc(d.name) + '" kc:DrawingNo="' + xmlEsc(d.dwg) + '"' +
+      (m.j ? ' kc:JobNo="' + xmlEsc(m.j) + '"' : '') + ' kc:JobName="' + xmlEsc(d.name) + '" kc:DrawingNo="' + xmlEsc(d.dwg) + '"' +
       ' kc:Member="' + xmlEsc(m.p) + '" kc:Photographer="' + xmlEsc(d.who) + '">' +
       '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">' + xmlEsc(m.title) + '</rdf:li></rdf:Alt></dc:title>' +
       '<dc:creator><rdf:Seq><rdf:li>' + xmlEsc(d.who) + '</rdf:li></rdf:Seq></dc:creator>' +
@@ -539,9 +538,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
         var st = stamp(t);
         var m = {
           st: st, W: W, H: H, d: d, j: state.j, p: state.p,
-          desc: 'JOB=' + asciiPart(state.j) + ';DWG=' + asciiPart(state.d) + ';PART=' + asciiPart(state.p),
-          title: [state.j, state.d, state.p].filter(Boolean).join(' '),
-          comment: '工事番号=' + state.j + '、工事名=' + d.name + '、図面番号=' + d.dwg +
+          desc: 'DWG=' + asciiPart(state.d) + (state.p ? ';PART=' + asciiPart(state.p) : ''),
+          title: [state.d, state.p].filter(Boolean).join(' '),
+          comment: '工事名称=' + d.name + '、図面番号=' + d.dwg +
             (state.p ? '、部材=' + state.p : '') + '、撮影日時=' + st.exif + '、撮影者=' + d.who
         };
         var bytes = addMeta(new Uint8Array(buf), m);
@@ -612,14 +611,14 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   }
 
   function openBoard() {
-    $('inJ').value = state.j; $('inN').value = state.n; $('inD').value = state.d;
+    $('inN').value = state.n; $('inD').value = state.d;
     $('boardErr').textContent = '';
     $('sheetBoard').classList.add('open');
   }
   function saveBoard() {
-    var j = $('inJ').value.trim(), d = $('inD').value.trim();
-    if (!j || !d) { $('boardErr').textContent = '工事番号と図面番号は必ず入れてください（ファイル名に使います）。'; return; }
-    state.j = j; state.n = $('inN').value.trim(); state.d = d;
+    var d = $('inD').value.trim();
+    if (!d) { $('boardErr').textContent = '図面番号は必ず入れてください（写真の名前に使います）。'; return; }
+    state.n = $('inN').value.trim(); state.d = d;
     $('sheetBoard').classList.remove('open');
     refreshInfo();
   }
@@ -754,7 +753,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   refreshInfo();
   startCamera();
   if (!who()) openSettings('はじめに、撮影者の名前を入れてください。');
-  else if (!state.j || !state.d) openBoard();
+  else if (!state.d) openBoard();
 })();
 </script>
 </body>
