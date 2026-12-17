@@ -155,7 +155,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
   var CORNERS = [['br', '右下'], ['bl', '左下'], ['tr', '右上'], ['tl', '左上']];
-  var SIZES = [['小', 0.26], ['中', 0.34], ['大', 0.44]];
+  var SIZES = [['小', 0.22], ['中', 0.28], ['大', 0.36]];
   var portrait = window.matchMedia('(orientation: portrait)');
 
   function $(id) { return document.getElementById(id); }
@@ -222,7 +222,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function boardRect(W, H) {
     var base = Math.min(W, H);
     var bw = base * SIZES[state.size][1];
-    var bh = bw * 0.42;
+    var bh = bw * 0.75; // 横4：縦3（工事黒板の形）
     var m = base * 0.025;
     if (isFree()) {
       return {
@@ -239,37 +239,54 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     };
   }
 
-  function drawCell(ctx, x, y, w, h, label, value) {
-    var lf = h * 0.30;
-    var lw = lf * 5.2;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#cfe6d5';
-    ctx.font = '600 ' + lf + 'px ' + FONT;
-    ctx.fillText(label, x + h * 0.16, y + h / 2, lw - h * 0.2);
-    value = value || '';
-    if (!value) return;
-    var avail = w - lw - h * 0.22;
-    var vf = h * 0.48;
-    ctx.font = '700 ' + vf + 'px ' + FONT;
-    var tw = ctx.measureText(value).width;
-    if (tw > avail) {
-      vf = Math.max(h * 0.24, vf * avail / tw);
-      ctx.font = '700 ' + vf + 'px ' + FONT;
+  // 文字を枠に収める。入らなければ2行に折り返し、それでも入らなければ小さくする
+  function splitLines(ctx, text, avail) {
+    var lines = [], cur = '';
+    var noStart = '）」』】〕)]、。，．・ー！？!?', noEnd = '（「『【〔([';
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i), next = cur + ch;
+      if (cur && ctx.measureText(next).width > avail && noStart.indexOf(ch) < 0) {
+        // 行の終わりに「（」などを残さない
+        var carry = '';
+        while (cur.length > 1 && noEnd.indexOf(cur.charAt(cur.length - 1)) >= 0) {
+          carry = cur.charAt(cur.length - 1) + carry;
+          cur = cur.slice(0, -1);
+        }
+        lines.push(cur);
+        cur = carry + ch;
+      } else cur = next;
     }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function drawValue(ctx, text, x, y, avail, h, base, maxLines) {
+    var f = base, lines;
+    ctx.font = '700 ' + f + 'px ' + FONT;
+    if (ctx.measureText(text).width <= avail) { lines = [text]; }
+    else if (maxLines > 1) {
+      f = Math.min(base, h / (maxLines * 1.25));
+      for (; ; f *= 0.92) {
+        ctx.font = '700 ' + f + 'px ' + FONT;
+        lines = splitLines(ctx, text, avail);
+        if (lines.length <= maxLines || f < h * 0.18) break;
+      }
+    } else {
+      f = Math.max(h * 0.2, base * avail / ctx.measureText(text).width);
+      ctx.font = '700 ' + f + 'px ' + FONT;
+      lines = [text];
+    }
+    var lh = f * 1.22, top = y + h / 2 - lh * (lines.length - 1) / 2;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(value, x + lw, y + h / 2, avail);
+    lines.slice(0, maxLines).forEach(function (ln, i) { ctx.fillText(ln, x, top + i * lh, avail); });
   }
 
   function drawBoard(ctx, W, H, d) {
     var r = boardRect(W, H);
-    var rows = [
-      [['工事名', d.name]],
-      [['図面番号', d.dwg]],
-      [['日付', d.date]]
-    ];
-    var rh = r.h / rows.length;
-    var lw = Math.max(1, r.w * 0.004);
+    // 行の高さの割合：工事名は2行まで入るよう高め
+    var rows = [['工事名', d.name, 1.4, 2], ['図面番号', d.dwg, 1, 1], ['日付', d.date, 1, 1]];
+    var unit = r.h / rows.reduce(function (a, b) { return a + b[2]; }, 0);
+    var lw = Math.max(1, r.w * 0.005);
+    var labelW = r.w * 0.31, pad = unit * 0.16;
     ctx.save();
     ctx.fillStyle = '#1e4d33';
     ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -278,15 +295,18 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     ctx.strokeRect(r.x + lw, r.y + lw, r.w - lw * 2, r.h - lw * 2);
     ctx.lineWidth = lw;
     ctx.strokeStyle = 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.moveTo(r.x + labelW, r.y); ctx.lineTo(r.x + labelW, r.y + r.h); ctx.stroke();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    var y = r.y;
     rows.forEach(function (row, i) {
-      var ry = r.y + i * rh;
-      if (i > 0) { ctx.beginPath(); ctx.moveTo(r.x, ry); ctx.lineTo(r.x + r.w, ry); ctx.stroke(); }
-      var cw = r.w / row.length;
-      row.forEach(function (cell, j) {
-        var cx = r.x + j * cw;
-        if (j > 0) { ctx.beginPath(); ctx.moveTo(cx, ry); ctx.lineTo(cx, ry + rh); ctx.stroke(); }
-        drawCell(ctx, cx, ry, cw, rh, cell[0], cell[1]);
-      });
+      var h = unit * row[2];
+      if (i > 0) { ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); }
+      ctx.fillStyle = '#cfe6d5';
+      ctx.font = '600 ' + (unit * 0.30) + 'px ' + FONT;
+      ctx.fillText(row[0], r.x + pad, y + h / 2, labelW - pad * 2);
+      if (row[1]) drawValue(ctx, row[1], r.x + labelW + pad, y, r.w - labelW - pad * 2, h, unit * 0.5, row[3]);
+      y += h;
     });
     ctx.restore();
   }
