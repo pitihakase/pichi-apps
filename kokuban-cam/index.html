@@ -64,6 +64,28 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 .panel .row{display:flex;gap:10px;margin-top:14px}
 .panel .row button{flex:1}
 .panel .err{color:var(--warn);font-size:13px;min-height:1em;margin-top:8px}
+.panel .link{background:none;color:var(--muted);text-decoration:underline;min-height:32px;padding:4px 0;font-size:13px}
+
+/* 図面を選ぶ */
+.pickbar{display:flex;gap:8px;align-items:center;margin-top:8px}
+.pickbar input{flex:1;min-width:0}
+.seg{display:flex;flex:none;background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border-radius:0;background:none;min-height:40px;padding:6px 12px;font-size:14px;color:var(--muted)}
+.seg button.on{background:#3a3a3c;color:#fff}
+.picklist{margin-top:10px;border-top:1px solid var(--line)}
+.prow{display:flex;align-items:center;gap:10px;padding:6px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.prow.cur{background:rgba(52,199,89,.14)}
+.prow .dn{font-size:17px;font-weight:700;min-width:110px;display:flex;align-items:center;gap:6px}
+.prow .ct{flex:1;min-width:0;color:var(--muted);font-size:13px}
+.prow .ct b{color:#fff;font-size:15px}
+.prow .badge{font-size:11px;padding:2px 6px;border-radius:6px;background:#5e5ce6;color:#fff;font-weight:600}
+.prow button{min-height:38px;padding:6px 10px;font-size:13px;flex:none}
+.prow button.on{background:var(--accent);color:#000;font-weight:700}
+.addrow{display:flex;gap:8px;margin-top:12px}
+.addrow input{flex:1;min-width:0}
+.addrow button{flex:none}
+.empty{color:var(--muted);font-size:14px;padding:14px 4px}
+#side .info .prog{display:block;margin-top:4px;color:#fff;font-size:12px}
 
 /* 撮ったあとの確認 */
 #review{position:fixed;inset:0;z-index:10;background:#000;display:none;padding:var(--st) var(--sr) var(--sb) var(--sl)}
@@ -84,8 +106,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <body>
 
 <div id="side">
-  <div class="info"><b id="infoMain">QR を読んでください</b><span id="infoSub"></span></div>
-  <button id="btnBoard" type="button">黒板を直す</button>
+  <div class="info"><b id="infoMain">QR を読んでください</b><span id="infoSub"></span><span id="infoProg" class="prog"></span></div>
+  <button id="btnBoard" type="button">図面を選ぶ</button>
   <button id="btnCorner" type="button">右下<small>位置（指でも動く）</small></button>
   <button id="btnSize" type="button">中<small>黒板の大きさ</small></button>
   <div class="grow"></div>
@@ -127,6 +149,25 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   </div>
 </div>
 
+<div id="sheetPick" class="sheet" aria-modal="true" role="dialog">
+  <div class="panel">
+    <div class="head"><h2>図面を選ぶ</h2><button id="btnPickClose" type="button">閉じる</button></div>
+    <div class="pickbar">
+      <input id="pickSearch" type="search" autocomplete="off" placeholder="図面番号で探す">
+      <div class="seg" role="group" aria-label="表示する図面">
+        <button type="button" data-f="todo" class="on">未完了</button><button type="button" data-f="done">完了</button><button type="button" data-f="all">すべて</button>
+      </div>
+    </div>
+    <div id="pickList" class="picklist"></div>
+    <div class="addrow">
+      <input id="pickAdd" type="text" autocomplete="off" placeholder="一覧にない図面番号（この iPhone に仮に追加）">
+      <button id="btnPickAdd" type="button">＋ 仮に追加</button>
+    </div>
+    <div class="err" id="pickErr"></div>
+    <button id="btnManual" type="button" class="link">黒板の文字を手で直す</button>
+  </div>
+</div>
+
 <div id="sheetBoard" class="sheet" aria-modal="true" role="dialog">
   <div class="panel">
     <div class="head"><h2>黒板の中身</h2><button id="btnBoardCancel" type="button">やめる</button><button id="btnBoardSave" class="primary" type="button">決定</button></div>
@@ -149,7 +190,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.2';
+  var VERSION = '0.3';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -215,6 +256,56 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     return {
       name: state.n, dwg: state.d, date: stamp(t).date, who: who()
     };
+  }
+
+  // ---------- この工事の図面（工事専用カメラ） ----------
+  // 本番では博士の一覧に差し替える。いまは仮の10図面
+  var PROJECT = {
+    name: 'テスト工事',
+    drawings: [
+      { d: 'S-101', need: 3 }, { d: 'S-102', need: 3 }, { d: 'S-103', need: 3 }, { d: 'S-104', need: 3 }, { d: 'S-105', need: 3 },
+      { d: 'S-106', need: 3 }, { d: 'S-107', need: 3 }, { d: 'S-108', need: 3 }, { d: 'S-109', need: 3 }, { d: 'S-110', need: 3 }
+    ]
+  };
+  function dkey(s) { return (s || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase(); }
+  function loadJSON(k, def) { try { var v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+  function saveJSON(k, v) { try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) { } }
+  // この iPhone の記録：完了の印、保存した枚数、仮に足した図面番号
+  var rec = { done: loadJSON('done', {}), count: loadJSON('count', {}), temp: loadJSON('temp', []) };
+  var official = {};
+  PROJECT.drawings.forEach(function (x) { official[dkey(x.d)] = x; });
+  (function () { // 正式な一覧に入った仮の番号は、自動で正式なものに置き換える
+    var n = rec.temp.length;
+    rec.temp = rec.temp.filter(function (d) { return !official[dkey(d)]; });
+    if (rec.temp.length !== n) saveJSON('temp', rec.temp);
+  })();
+  function allDrawings() {
+    return PROJECT.drawings.map(function (x) { return { d: x.d, need: x.need || 0, temp: false }; })
+      .concat(rec.temp.map(function (d) { return { d: d, need: 0, temp: true }; }));
+  }
+  function findDrawing(d) {
+    var k = dkey(d);
+    if (!k) return null;
+    if (official[k]) return { d: official[k].d, need: official[k].need || 0, temp: false };
+    for (var i = 0; i < rec.temp.length; i++) if (dkey(rec.temp[i]) === k) return { d: rec.temp[i], need: 0, temp: true };
+    return null;
+  }
+  function countOf(d) { return rec.count[dkey(d)] || 0; }
+  function isDone(d) { return !!rec.done[dkey(d)]; }
+  function progressText(d) {
+    if (!d) return '';
+    var x = findDrawing(d), n = countOf(d);
+    var s = 'この iPhone：' + n + (x && x.need ? ' / ' + x.need : '') + ' 枚';
+    if (isDone(d)) s += '・完了';
+    else if (!x) s += '・一覧にない';
+    else if (x.temp) s += '・仮';
+    return s;
+  }
+  function addCount(d) {
+    var k = dkey(d);
+    if (!k) return;
+    rec.count[k] = (rec.count[k] || 0) + 1;
+    saveJSON('count', rec.count);
   }
 
   // ---------- 黒板を描く（画面のプレビューと写真の両方で使う） ----------
@@ -344,7 +435,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function refreshInfo() {
     var main = [state.d, state.p].filter(Boolean).join(' ・ ');
     $('infoMain').textContent = main || 'QR を読んでください';
-    $('infoSub').textContent = state.n || (main ? '' : '「黒板を直す」から手で入れることもできます');
+    $('infoSub').textContent = state.n || (main ? '' : '「図面を選ぶ」から選べます');
+    $('infoProg').textContent = progressText(state.d);
     $('btnCorner').firstChild.nodeValue = isFree() ? '自由' : CORNERS[state.corner][1];
     $('btnSize').firstChild.nodeValue = SIZES[state.size][0];
     drawOverlay();
@@ -547,7 +639,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
         var name = fileName(t);
         var file = new File([bytes], name, { type: 'image/jpeg', lastModified: t.getTime() });
         if (state.last) URL.revokeObjectURL(state.last.url);
-        state.last = { file: file, name: name, url: URL.createObjectURL(file), W: W, H: H };
+        state.last = { file: file, name: name, url: URL.createObjectURL(file), W: W, H: H, d: state.d };
         done();
         showReview();
       }).catch(function (e) { done('写真を作れませんでした（' + e.message + '）'); });
@@ -580,7 +672,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     }
     navigator.share(data).then(function () {
       closeReview();
-      toast('保存先に渡しました。受け箱に入ったか確かめてください。');
+      addCount(state.last.d);
+      refreshInfo();
+      toast('保存先に渡しました（' + state.last.d + '　' + progressText(state.last.d) + '）。受け箱に入ったか確かめてください。');
     }).catch(function (e) {
       if (e && e.name === 'AbortError') return;
       toast('共有できませんでした（' + (e && (e.name || e.message)) + '）');
@@ -593,6 +687,111 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var a = document.createElement('a');
     a.href = L.url; a.download = L.name;
     document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- 図面を選ぶ・完了・仮の追加 ----------
+  var pickFilter = 'todo';
+  function renderPick() {
+    var q = dkey($('pickSearch').value);
+    var list = allDrawings().filter(function (x) {
+      if (q && dkey(x.d).indexOf(q) < 0) return false;
+      if (pickFilter === 'todo') return !isDone(x.d);
+      if (pickFilter === 'done') return isDone(x.d);
+      return true;
+    });
+    var box = $('pickList');
+    box.textContent = '';
+    if (!list.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = pickFilter === 'done' && !q ? '完了した図面はまだありません' : '当てはまる図面がありません';
+      box.appendChild(e);
+    }
+    list.forEach(function (x) {
+      var row = document.createElement('div');
+      row.className = 'prow' + (dkey(x.d) === dkey(state.d) ? ' cur' : '');
+      var dn = document.createElement('div');
+      dn.className = 'dn';
+      dn.appendChild(document.createTextNode(x.d));
+      if (x.temp) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = '仮'; dn.appendChild(b); }
+      var ct = document.createElement('div');
+      ct.className = 'ct';
+      var n = countOf(x.d), nb = document.createElement('b');
+      nb.textContent = n + (x.need ? ' / ' + x.need : '') + ' 枚';
+      ct.appendChild(document.createTextNode('この iPhone '));
+      ct.appendChild(nb);
+      if (x.need && n >= x.need && !isDone(x.d)) ct.appendChild(document.createTextNode('　枚数は足りています'));
+      var done = document.createElement('button');
+      done.type = 'button';
+      done.textContent = isDone(x.d) ? '完了 ✓' : '完了にする';
+      if (isDone(x.d)) done.className = 'on';
+      done.addEventListener('click', function (ev) { ev.stopPropagation(); toggleDone(x.d); });
+      row.appendChild(dn); row.appendChild(ct); row.appendChild(done);
+      if (x.temp) {
+        var del = document.createElement('button');
+        del.type = 'button'; del.textContent = '消す';
+        del.addEventListener('click', function (ev) { ev.stopPropagation(); removeTemp(x.d); });
+        row.appendChild(del);
+      }
+      row.addEventListener('click', function () { selectDrawing(x.d); });
+      box.appendChild(row);
+    });
+  }
+  function openPick() {
+    $('pickErr').textContent = '';
+    renderPick();
+    $('sheetPick').classList.add('open');
+  }
+  function closePick() { $('sheetPick').classList.remove('open'); }
+  function selectDrawing(d) {
+    state.d = d; state.n = PROJECT.name; state.p = '';
+    closePick();
+    refreshInfo();
+    toast('図面 ' + d + ' にしました');
+  }
+  function toggleDone(d) {
+    var k = dkey(d);
+    if (rec.done[k]) delete rec.done[k];
+    else rec.done[k] = new Date().toISOString();
+    saveJSON('done', rec.done);
+    renderPick();
+    refreshInfo();
+    toast(isDone(d) ? d + ' を完了にしました' : d + ' の完了を取り消しました');
+  }
+  function addTemp() {
+    var d = $('pickAdd').value.normalize('NFKC').trim().toUpperCase();
+    var err = $('pickErr');
+    if (!d) { err.textContent = '足したい図面番号を入れてください。'; return; }
+    if (/[\\\/:*?"<>|_#%&]/.test(d)) { err.textContent = '図面番号に「_」「/」などの記号は使えません（写真の名前に使うため）。'; return; }
+    var same = findDrawing(d);
+    if (same) { err.textContent = '図面 ' + same.d + ' は、もう一覧にあります。'; return; }
+    rec.temp.push(d);
+    saveJSON('temp', rec.temp);
+    $('pickAdd').value = '';
+    err.textContent = '';
+    $('pickSearch').value = '';
+    if (pickFilter === 'done') setFilter('todo'); else renderPick();
+    toast('図面 ' + d + ' を仮に足しました（この iPhone だけ）');
+  }
+  function removeTemp(d) {
+    if (!window.confirm('仮に足した図面 ' + d + ' を消しますか？')) return;
+    var k = dkey(d);
+    rec.temp = rec.temp.filter(function (x) { return dkey(x) !== k; });
+    saveJSON('temp', rec.temp);
+    renderPick();
+    refreshInfo();
+  }
+  function setFilter(f) {
+    pickFilter = f;
+    Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-f') === f);
+    });
+    renderPick();
+  }
+  // QR を読んだあと：工事名称がなければこの工事の名前を入れ、一覧にない番号なら知らせる
+  function afterHash() {
+    if (!state.n) state.n = PROJECT.name;
+    if (state.d && !findDrawing(state.d)) toast('図面 ' + state.d + ' は一覧にありません。QR を確かめてください。');
   }
 
   // ---------- 設定・黒板の入力 ----------
@@ -727,7 +926,15 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   stage.addEventListener('pointerup', endBoardDrag);
   stage.addEventListener('pointercancel', endBoardDrag);
   $('btnSize').addEventListener('click', function () { state.size = (state.size + 1) % SIZES.length; store.set('size', state.size); refreshInfo(); });
-  $('btnBoard').addEventListener('click', openBoard);
+  $('btnBoard').addEventListener('click', openPick);
+  $('btnPickClose').addEventListener('click', closePick);
+  $('btnPickAdd').addEventListener('click', addTemp);
+  $('pickAdd').addEventListener('keydown', function (e) { if (e.key === 'Enter') addTemp(); });
+  $('pickSearch').addEventListener('input', renderPick);
+  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+    b.addEventListener('click', function () { setFilter(b.getAttribute('data-f')); });
+  });
+  $('btnManual').addEventListener('click', function () { closePick(); openBoard(); });
   $('btnSettings').addEventListener('click', function () { openSettings(''); });
   $('btnSettingsSave').addEventListener('click', saveSettings);
   $('btnBoardSave').addEventListener('click', saveBoard);
@@ -741,7 +948,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   v.addEventListener('resize', drawOverlay);
   window.addEventListener('resize', drawOverlay);
   window.addEventListener('orientationchange', function () { setTimeout(drawOverlay, 300); });
-  window.addEventListener('hashchange', function () { if (readHash()) { toast('黒板を切り替えました'); refreshInfo(); } });
+  window.addEventListener('hashchange', function () { if (readHash()) { toast('黒板を切り替えました'); afterHash(); refreshInfo(); } });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible') return;
     var live = state.stream && state.stream.getVideoTracks().some(function (t) { return t.readyState === 'live'; });
@@ -750,10 +957,11 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   setInterval(drawOverlay, 20000);
 
   readHash();
+  afterHash();
   refreshInfo();
   startCamera();
   if (!who()) openSettings('はじめに、撮影者の名前を入れてください。');
-  else if (!state.d) openBoard();
+  else if (!state.d) openPick();
 })();
 </script>
 </body>
