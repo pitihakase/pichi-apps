@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#111111">
+<title>黒板カメラ（試作）</title>
+<style>
+:root{--bar:#111;--panel:#1c1c1e;--line:#3a3a3c;--muted:#a1a1a6;--accent:#34c759;--warn:#ff9f0a;
+  --sl:env(safe-area-inset-left);--sr:env(safe-area-inset-right);--st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);
+  --side:156px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:#fff;background:#2c2c2e;border:0;border-radius:10px;padding:8px 12px;min-height:44px;cursor:pointer}
+button:active{opacity:.7}
+button.primary{background:var(--accent);color:#000;font-weight:700}
+
+/* 左の帯：いまの黒板と、ボタン */
+#side{position:fixed;top:0;bottom:0;left:0;z-index:2;width:calc(var(--side) + var(--sl));
+  padding:calc(10px + var(--st)) 10px calc(10px + var(--sb)) calc(10px + var(--sl));
+  display:flex;flex-direction:column;gap:8px;background:var(--bar);overflow:hidden}
+#side .info{font-size:12px;line-height:1.35;color:var(--muted);min-height:0}
+#side .info b{display:block;color:#fff;font-size:15px;line-height:1.3;word-break:break-all}
+#side .info span{display:block;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#side button{width:100%;font-size:14px;text-align:left}
+#side button small{display:block;color:var(--muted);font-size:11px;line-height:1.2}
+#side .grow{flex:1;min-height:4px}
+
+/* 真ん中：カメラ */
+#stage{position:fixed;top:0;bottom:0;left:calc(var(--side) + var(--sl));right:var(--sr);background:#000;touch-action:none}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#overlay{position:absolute;pointer-events:none}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#camerr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-size:15px;line-height:1.6}
+#camerr[hidden]{display:none}
+
+/* シャッター：半透明で、指で動かせる */
+#shutter{position:fixed;z-index:3;left:-200px;top:-200px;width:86px;height:86px;margin:-43px 0 0 -43px;border-radius:50%;padding:0;min-height:0;
+  background:rgba(255,255,255,.35);border:5px solid rgba(255,255,255,.8);
+  box-shadow:0 0 0 1px rgba(0,0,0,.35),inset 0 0 0 1px rgba(0,0,0,.25);touch-action:none;-webkit-tap-highlight-color:transparent}
+#shutter:active{opacity:1}
+#shutter.drag{background:rgba(255,255,255,.55);transform:scale(1.08)}
+#shutter:disabled{opacity:.35}
+
+/* 縦に持ったとき */
+#rotate{position:fixed;inset:0;z-index:50;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px;text-align:center;font-size:17px;line-height:1.6}
+#rotate .phone{width:54px;height:92px;border:4px solid #fff;border-radius:12px;transform:rotate(90deg);margin:20px}
+@media (orientation: portrait){#rotate{display:flex}}
+
+/* 入力の画面 */
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:calc(8px + var(--st)) calc(8px + var(--sr)) calc(8px + var(--sb)) calc(8px + var(--sl))}
+.sheet.open{display:flex}
+.panel{background:var(--panel);width:100%;max-width:680px;max-height:100%;overflow:auto;-webkit-overflow-scrolling:touch;border-radius:16px;padding:16px 18px;-webkit-user-select:text;user-select:text}
+.panel .head{display:flex;align-items:center;gap:10px;margin:0 0 4px}
+.panel .head h2{flex:1;margin:0;font-size:18px}
+.panel .head button{min-width:96px}
+.panel p{margin:2px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.panel .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.panel .grid .wide{grid-column:1 / -1}
+.panel label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.panel input,.panel select{width:100%;font-size:17px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:#000;color:#fff;-webkit-appearance:none;appearance:none}
+.panel .row{display:flex;gap:10px;margin-top:14px}
+.panel .row button{flex:1}
+.panel .err{color:var(--warn);font-size:13px;min-height:1em;margin-top:8px}
+
+/* 撮ったあとの確認 */
+#review{position:fixed;inset:0;z-index:10;background:#000;display:none;padding:var(--st) var(--sr) var(--sb) var(--sl)}
+#review.open{display:flex}
+#review .imgbox{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:8px}
+#review img{max-width:100%;max-height:100%;object-fit:contain}
+#review .right{width:240px;display:flex;flex-direction:column;gap:10px;padding:14px 14px 14px 6px;background:var(--bar)}
+#review .meta{font-size:12px;color:var(--muted);line-height:1.5;word-break:break-all;-webkit-user-select:text;user-select:text}
+#review .meta b{color:#fff;font-size:13px}
+#review .grow{flex:1}
+#review .right button.primary{min-height:64px;font-size:17px}
+#review .sub{background:none;color:var(--muted);font-size:12px;text-decoration:underline;min-height:32px;padding:4px;text-align:left}
+
+#toast{position:fixed;left:50%;top:calc(12px + var(--st));transform:translateX(-50%);z-index:30;max-width:70%;background:rgba(40,40,42,.96);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.5;display:none;text-align:center}
+#toast.show{display:block}
+</style>
+</head>
+<body>
+
+<div id="side">
+  <div class="info"><b id="infoMain">QR を読んでください</b><span id="infoSub"></span></div>
+  <button id="btnBoard" type="button">黒板を直す</button>
+  <button id="btnCorner" type="button">左下<small>位置（指でも動く）</small></button>
+  <button id="btnSize" type="button">中<small>黒板の大きさ</small></button>
+  <div class="grow"></div>
+  <button id="btnSettings" type="button">設定</button>
+</div>
+
+<div id="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="overlay"></canvas>
+  <div id="flash"></div>
+  <div id="camerr" hidden>
+    <div id="camerrMsg">カメラを準備しています…</div>
+    <button id="btnRetry" class="primary" type="button">カメラを開く</button>
+  </div>
+</div>
+
+<button id="shutter" type="button" aria-label="撮影（長めに動かすと場所を変えられます）" disabled></button>
+
+<div id="review" aria-modal="true" role="dialog">
+  <div class="imgbox"><img id="reviewImg" alt="撮った写真"></div>
+  <div class="right">
+    <div class="meta"><b id="reviewName"></b><br><span id="reviewInfo"></span></div>
+    <div class="grow"></div>
+    <button id="btnShare" class="primary" type="button">受け箱に保存</button>
+    <button id="btnRetake" type="button">撮り直す</button>
+    <button id="btnDownload" class="sub" type="button">共有できないときは、ここからダウンロード</button>
+  </div>
+</div>
+
+<div id="sheetSettings" class="sheet" aria-modal="true" role="dialog">
+  <div class="panel">
+    <div class="head"><h2>設定</h2><button id="btnSettingsSave" class="primary" type="button">保存</button></div>
+    <p>この iPhone に1回だけ入れれば、次からは入れなくて大丈夫です。</p>
+    <div class="grid">
+      <div><label for="inWho">撮影者（必ず入れる）</label><input id="inWho" type="text" autocomplete="off" placeholder="例：山田"></div>
+      <div><label for="inCompany">会社名</label><input id="inCompany" type="text" autocomplete="off" placeholder="黒板に出す会社名"></div>
+    </div>
+    <div class="err" id="settingsErr"></div>
+    <p id="camInfo"></p>
+  </div>
+</div>
+
+<div id="sheetBoard" class="sheet" aria-modal="true" role="dialog">
+  <div class="panel">
+    <div class="head"><h2>黒板の中身</h2><button id="btnBoardCancel" type="button">やめる</button><button id="btnBoardSave" class="primary" type="button">決定</button></div>
+    <p id="boardHint">QR を読むと自動で入ります。ここで直すこともできます。</p>
+    <div class="grid">
+      <div><label for="inJ">工事番号</label><input id="inJ" type="text" autocomplete="off" placeholder="例：K2026-015"></div>
+      <div><label for="inD">図面番号</label><input id="inD" type="text" autocomplete="off" placeholder="例：S-101"></div>
+      <div class="wide"><label for="inN">工事名</label><input id="inN" type="text" autocomplete="off" placeholder="例：○○倉庫新築工事"></div>
+      <div><label for="inP">部材・符号</label><input id="inP" type="text" autocomplete="off" placeholder="例：C1"></div>
+      <div><label for="inProc">工程・内容</label><select id="inProc"></select></div>
+      <div class="wide"><label for="inNote">備考</label><input id="inNote" type="text" autocomplete="off" placeholder="空欄でもよい"></div>
+    </div>
+    <div class="err" id="boardErr"></div>
+  </div>
+</div>
+
+<div id="rotate">
+  <div class="phone" aria-hidden="true"></div>
+  <div>iPhone を<b>横</b>にして使ってください。<br>写真はすべて横向きで撮ります。</div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+(function () {
+  var VERSION = '0.1';
+  var SOFTWARE = 'kokuban-cam ' + VERSION;
+  var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
+  var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
+  var PROCESSES = ['', '配筋', '型枠', '打設前', '鉄骨', '建方', '溶接', 'ボルト締め', '塗装', '検査', '是正前', '是正後', 'その他'];
+  var CORNERS = [['bl', '左下'], ['br', '右下'], ['tl', '左上'], ['tr', '右上']];
+  var SIZES = [['小', 0.26], ['中', 0.34], ['大', 0.44]];
+  var portrait = window.matchMedia('(orientation: portrait)');
+
+  function $(id) { return document.getElementById(id); }
+
+  var store = {
+    get: function (k, def) { try { var v = localStorage.getItem('kc.' + k); return v === null ? def : v; } catch (e) { return def; } },
+    set: function (k, v) { try { localStorage.setItem('kc.' + k, v); } catch (e) { } }
+  };
+
+  var state = {
+    j: '', n: '', d: '', p: '',
+    proc: store.get('proc', ''),
+    note: store.get('note', ''),
+    corner: parseInt(store.get('corner', '0'), 10) || 0,
+    bx: parseFloat(store.get('bx', '')),
+    by: parseFloat(store.get('by', '')),
+    dragBoard: null,
+    size: parseInt(store.get('size', '1'), 10),
+    stream: null,
+    last: null,
+    busy: false
+  };
+  if (!(state.size >= 0 && state.size < SIZES.length)) state.size = 1;
+  function isFree() { return state.bx >= 0 && state.bx <= 1 && state.by >= 0 && state.by <= 1; }
+
+  // ---------- QR の中身（# の後ろ）を読む ----------
+  function readHash() {
+    var h = location.hash.replace(/^#/, '');
+    if (!h) return false;
+    var q = new URLSearchParams(h);
+    var got = false;
+    ['j', 'n', 'd', 'p'].forEach(function (k) {
+      if (q.has(k)) { state[k] = (q.get(k) || '').trim(); got = true; }
+    });
+    return got;
+  }
+
+  // ---------- 日時 ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function tzOffset(t) {
+    var m = -t.getTimezoneOffset(), s = m >= 0 ? '+' : '-';
+    m = Math.abs(m);
+    return s + pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  }
+  function stamp(t) {
+    var Y = t.getFullYear(), M = pad(t.getMonth() + 1), D = pad(t.getDate());
+    var h = pad(t.getHours()), mi = pad(t.getMinutes()), s = pad(t.getSeconds());
+    return {
+      file: '' + Y + M + D + '-' + h + mi + s,
+      board: Y + '/' + M + '/' + D + ' ' + h + ':' + mi,
+      exif: Y + ':' + M + ':' + D + ' ' + h + ':' + mi + ':' + s,
+      iso: Y + '-' + M + '-' + D + 'T' + h + ':' + mi + ':' + s + tzOffset(t),
+      offset: tzOffset(t)
+    };
+  }
+
+  function who() { return store.get('who', '').trim(); }
+  function company() { return store.get('company', '').trim(); }
+
+  function boardData(t) {
+    return {
+      name: state.n, dwg: state.d, part: state.p, proc: state.proc,
+      when: stamp(t).board, who: who(), company: company(), note: state.note
+    };
+  }
+
+  // ---------- 黒板を描く（画面のプレビューと写真の両方で使う） ----------
+  function boardRect(W, H) {
+    var base = Math.min(W, H);
+    var bw = base * SIZES[state.size][1];
+    var bh = bw * 0.74;
+    var m = base * 0.025;
+    if (isFree()) {
+      return {
+        x: Math.min(W - bw, Math.max(0, state.bx * W)),
+        y: Math.min(H - bh, Math.max(0, state.by * H)),
+        w: bw, h: bh
+      };
+    }
+    var c = CORNERS[state.corner][0];
+    return {
+      x: c.charAt(1) === 'l' ? m : W - m - bw,
+      y: c.charAt(0) === 't' ? m : H - m - bh,
+      w: bw, h: bh
+    };
+  }
+
+  function drawCell(ctx, x, y, w, h, label, value) {
+    var lf = h * 0.30;
+    var lw = lf * 5.2;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#cfe6d5';
+    ctx.font = '600 ' + lf + 'px ' + FONT;
+    ctx.fillText(label, x + h * 0.16, y + h / 2, lw - h * 0.2);
+    value = value || '';
+    if (!value) return;
+    var avail = w - lw - h * 0.22;
+    var vf = h * 0.48;
+    ctx.font = '700 ' + vf + 'px ' + FONT;
+    var tw = ctx.measureText(value).width;
+    if (tw > avail) {
+      vf = Math.max(h * 0.24, vf * avail / tw);
+      ctx.font = '700 ' + vf + 'px ' + FONT;
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(value, x + lw, y + h / 2, avail);
+  }
+
+  function drawBoard(ctx, W, H, d) {
+    var r = boardRect(W, H);
+    var rows = [
+      [['工事名', d.name]],
+      [['図面番号', d.dwg], ['部材', d.part]],
+      [['工程', d.proc], ['撮影者', d.who]],
+      [['撮影日時', d.when]],
+      [['会社名', d.company]],
+      [['備考', d.note]]
+    ];
+    var rh = r.h / rows.length;
+    var lw = Math.max(1, r.w * 0.004);
+    ctx.save();
+    ctx.fillStyle = '#1e4d33';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = 'rgba(255,255,255,.95)';
+    ctx.lineWidth = lw * 2;
+    ctx.strokeRect(r.x + lw, r.y + lw, r.w - lw * 2, r.h - lw * 2);
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = 'rgba(255,255,255,.75)';
+    rows.forEach(function (row, i) {
+      var ry = r.y + i * rh;
+      if (i > 0) { ctx.beginPath(); ctx.moveTo(r.x, ry); ctx.lineTo(r.x + r.w, ry); ctx.stroke(); }
+      var cw = r.w / row.length;
+      row.forEach(function (cell, j) {
+        var cx = r.x + j * cw;
+        if (j > 0) { ctx.beginPath(); ctx.moveTo(cx, ry); ctx.lineTo(cx, ry + rh); ctx.stroke(); }
+        drawCell(ctx, cx, ry, cw, rh, cell[0], cell[1]);
+      });
+    });
+    ctx.restore();
+  }
+
+  // ---------- 画面のプレビュー ----------
+  function drawOverlay() {
+    var v = $('video'), c = $('overlay'), st = $('stage');
+    var vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh) return;
+    var cw = st.clientWidth, ch = st.clientHeight;
+    var s = Math.min(cw / vw, ch / vh);
+    var dw = vw * s, dh = vh * s;
+    var dpr = window.devicePixelRatio || 1;
+    c.style.left = ((cw - dw) / 2) + 'px';
+    c.style.top = ((ch - dh) / 2) + 'px';
+    c.style.width = dw + 'px';
+    c.style.height = dh + 'px';
+    var pw = Math.round(dw * dpr), ph = Math.round(dh * dpr);
+    if (c.width !== pw) c.width = pw;
+    if (c.height !== ph) c.height = ph;
+    var ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
+    drawBoard(ctx, vw, vh, boardData(new Date()));
+    if (state.dragBoard) {
+      var r = boardRect(vw, vh);
+      ctx.strokeStyle = '#ffd60a';
+      ctx.lineWidth = 3 / s;
+      ctx.setLineDash([10 / s, 6 / s]);
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      ctx.setLineDash([]);
+    }
+  }
+
+  function refreshInfo() {
+    var main = [state.j, state.d, state.p].filter(Boolean).join(' ・ ');
+    $('infoMain').textContent = main || 'QR を読んでください';
+    $('infoSub').textContent = state.n || (main ? '' : '「黒板を直す」から手で入れることもできます');
+    $('btnCorner').firstChild.nodeValue = isFree() ? '自由' : CORNERS[state.corner][1];
+    $('btnSize').firstChild.nodeValue = SIZES[state.size][0];
+    drawOverlay();
+  }
+
+  // ---------- カメラ ----------
+  function stopCamera() {
+    if (state.stream) { state.stream.getTracks().forEach(function (t) { t.stop(); }); state.stream = null; }
+  }
+
+  function camError(msg) {
+    $('camerrMsg').textContent = msg;
+    $('camerr').hidden = false;
+    $('shutter').disabled = true;
+  }
+
+  function startCamera() {
+    stopCamera();
+    if (!window.isSecureContext) { camError('このページは https:// で開いたときだけカメラが使えます。'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camError('このブラウザではカメラが使えません。Chrome か Safari で開いてください。'); return; }
+    $('camerr').hidden = true;
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }
+    }).then(function (s) {
+      state.stream = s;
+      var v = $('video');
+      v.srcObject = s;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () { });
+      $('shutter').disabled = false;
+    }).catch(function (e) {
+      var msg = 'カメラを開けませんでした。';
+      if (e && e.name === 'NotAllowedError') msg += 'カメラの使用を「許可」してください。許可したあと「カメラを開く」を押してください。';
+      else msg += '（' + (e && (e.name || e.message) || 'エラー') + '）';
+      camError(msg);
+    });
+  }
+
+  function camInfoText() {
+    var v = $('video');
+    if (!v.videoWidth) return '';
+    return 'カメラの大きさ：' + v.videoWidth + '×' + v.videoHeight + '（試作 ' + VERSION + '）';
+  }
+
+  // ---------- ファイル名 ----------
+  function clean(s) {
+    s = (s || '').normalize('NFKC').replace(/[\\\/:*?"<>|_#%&\s]+/g, '-').replace(/^-+|-+$/g, '');
+    return s || 'なし';
+  }
+  function fileName(t) {
+    return clean(state.j) + '_' + clean(state.d) + '_' + stamp(t).file + '_' + clean(who()) + '.jpg';
+  }
+
+  // ---------- 写真の中に情報を書き込む（EXIF と XMP） ----------
+  function concat() {
+    var total = 0, i;
+    for (i = 0; i < arguments.length; i++) total += arguments[i].length;
+    var out = new Uint8Array(total), p = 0;
+    for (i = 0; i < arguments.length; i++) { out.set(arguments[i], p); p += arguments[i].length; }
+    return out;
+  }
+  function asciiZ(s) {
+    s = (s || '').normalize('NFKC');
+    var b = new Uint8Array(s.length + 1);
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); b[i] = (c >= 0x20 && c <= 0x7e) ? c : 0x3f; }
+    return b;
+  }
+  function ucs2Z(s) {
+    s = s || '';
+    var b = new Uint8Array((s.length + 1) * 2);
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); b[2 * i] = c & 255; b[2 * i + 1] = c >> 8; }
+    return b;
+  }
+  function u16(n) { return new Uint8Array([n & 255, (n >> 8) & 255]); }
+  function u32(n) { return new Uint8Array([n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255]); }
+
+  var TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 7: 1 };
+  function writeIFD(entries, start) {
+    var n = entries.length, ifdSize = 2 + n * 12 + 4;
+    var head = new Uint8Array(ifdSize), dv = new DataView(head.buffer);
+    var dataOff = start + ifdSize, extra = [];
+    dv.setUint16(0, n, true);
+    entries.forEach(function (e, i) {
+      var o = 2 + i * 12, val = e[2];
+      dv.setUint16(o, e[0], true);
+      dv.setUint16(o + 2, e[1], true);
+      dv.setUint32(o + 4, val.length / TYPE_SIZE[e[1]], true);
+      if (val.length <= 4) { head.set(val, o + 8); }
+      else {
+        dv.setUint32(o + 8, dataOff, true);
+        extra.push(val);
+        dataOff += val.length + (val.length & 1);
+      }
+    });
+    dv.setUint32(2 + n * 12, 0, true);
+    var out = new Uint8Array(dataOff - start), p = ifdSize;
+    out.set(head, 0);
+    extra.forEach(function (v) { out.set(v, p); p += v.length + (v.length & 1); });
+    return out;
+  }
+
+  function buildTiff(m) {
+    function ifd0(exifOff) {
+      return [
+        [0x010E, 2, asciiZ(m.desc)],
+        [0x0112, 3, u16(1)],
+        [0x0131, 2, asciiZ(SOFTWARE)],
+        [0x0132, 2, asciiZ(m.st.exif)],
+        [0x8769, 4, u32(exifOff)],
+        [0x9C9B, 1, ucs2Z(m.title)],
+        [0x9C9C, 1, ucs2Z(m.comment)],
+        [0x9C9D, 1, ucs2Z(m.d.who)]
+      ];
+    }
+    var exifOff = 8 + writeIFD(ifd0(0), 8).length;
+    var b0 = writeIFD(ifd0(exifOff), 8);
+    var b1 = writeIFD([
+      [0x9000, 7, new Uint8Array([0x30, 0x32, 0x33, 0x32])],
+      [0x9003, 2, asciiZ(m.st.exif)],
+      [0x9011, 2, asciiZ(m.st.offset)],
+      [0xA002, 4, u32(m.W)],
+      [0xA003, 4, u32(m.H)]
+    ], exifOff);
+    return concat(new Uint8Array([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00]), b0, b1);
+  }
+
+  function xmlEsc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function buildXmp(m) {
+    var d = m.d;
+    return '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>\n' +
+      '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+      '<rdf:Description rdf:about=""' +
+      ' xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:kc="' + XMP_NS + '"' +
+      ' xmp:CreateDate="' + xmlEsc(m.st.iso) + '" xmp:CreatorTool="' + xmlEsc(SOFTWARE) + '"' +
+      ' kc:JobNo="' + xmlEsc(m.j) + '" kc:JobName="' + xmlEsc(d.name) + '" kc:DrawingNo="' + xmlEsc(d.dwg) + '"' +
+      ' kc:Member="' + xmlEsc(d.part) + '" kc:Process="' + xmlEsc(d.proc) + '" kc:Photographer="' + xmlEsc(d.who) + '"' +
+      ' kc:Company="' + xmlEsc(d.company) + '" kc:Note="' + xmlEsc(d.note) + '">' +
+      '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">' + xmlEsc(m.title) + '</rdf:li></rdf:Alt></dc:title>' +
+      '<dc:creator><rdf:Seq><rdf:li>' + xmlEsc(d.who) + '</rdf:li></rdf:Seq></dc:creator>' +
+      '</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>';
+  }
+
+  function segment(marker, payload) {
+    var len = payload.length + 2;
+    if (len > 65535) throw new Error('情報が長すぎます');
+    return concat(new Uint8Array([0xFF, marker, len >> 8, len & 255]), payload);
+  }
+
+  function addMeta(jpg, m) {
+    if (jpg[0] !== 0xFF || jpg[1] !== 0xD8) throw new Error('JPEG ではありません');
+    var p = 2;
+    while (jpg[p] === 0xFF && (jpg[p + 1] === 0xE0 || jpg[p + 1] === 0xE1)) {
+      p += 2 + ((jpg[p + 2] << 8) | jpg[p + 3]);
+    }
+    var enc = new TextEncoder();
+    var exif = segment(0xE1, concat(new Uint8Array([0x45, 0x78, 0x69, 0x66, 0, 0]), buildTiff(m)));
+    var xmp = segment(0xE1, concat(enc.encode('http://ns.adobe.com/xap/1.0/\u0000'), enc.encode(buildXmp(m))));
+    return concat(new Uint8Array([0xFF, 0xD8]), exif, xmp, jpg.subarray(p));
+  }
+
+  function asciiPart(s) { return (s || '').normalize('NFKC').replace(/[^\x20-\x7e]/g, '?').replace(/[;=]/g, '-'); }
+
+  // ---------- 撮影 ----------
+  function flash() {
+    var f = $('flash');
+    f.style.transition = 'none'; f.style.opacity = '0.85';
+    requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.transition = 'opacity .3s'; f.style.opacity = '0'; }); });
+  }
+
+  function shoot() {
+    if (state.busy) return;
+    if (portrait.matches) { toast('iPhone を横にしてから撮ってください'); return; }
+    if (!who()) { openSettings('先に撮影者の名前を入れてください。'); return; }
+    var v = $('video'), W = v.videoWidth, H = v.videoHeight;
+    if (!W || !H) { toast('カメラの準備ができていません'); return; }
+    state.busy = true;
+    $('shutter').disabled = true;
+    var t = new Date();
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var ctx = c.getContext('2d');
+    ctx.drawImage(v, 0, 0, W, H);
+    var d = boardData(t);
+    drawBoard(ctx, W, H, d);
+    flash();
+    c.toBlob(function (blob) {
+      if (!blob) { done('写真を作れませんでした'); return; }
+      blob.arrayBuffer().then(function (buf) {
+        var st = stamp(t);
+        var m = {
+          st: st, W: W, H: H, d: d, j: state.j,
+          desc: 'JOB=' + asciiPart(state.j) + ';DWG=' + asciiPart(state.d) + ';PART=' + asciiPart(state.p),
+          title: [state.j, state.d, state.p].filter(Boolean).join(' '),
+          comment: '工事番号=' + state.j + '、工事名=' + d.name + '、図面番号=' + d.dwg + '、部材=' + d.part +
+            '、工程=' + d.proc + '、撮影日時=' + st.exif + '、撮影者=' + d.who + '、会社名=' + d.company + '、備考=' + d.note
+        };
+        var bytes = addMeta(new Uint8Array(buf), m);
+        var name = fileName(t);
+        var file = new File([bytes], name, { type: 'image/jpeg', lastModified: t.getTime() });
+        if (state.last) URL.revokeObjectURL(state.last.url);
+        state.last = { file: file, name: name, url: URL.createObjectURL(file), W: W, H: H };
+        done();
+        showReview();
+      }).catch(function (e) { done('写真を作れませんでした（' + e.message + '）'); });
+    }, 'image/jpeg', 0.92);
+
+    function done(err) {
+      state.busy = false;
+      $('shutter').disabled = false;
+      if (err) toast(err);
+    }
+  }
+
+  // ---------- 確認画面と保存 ----------
+  function showReview() {
+    var L = state.last;
+    $('reviewImg').src = L.url;
+    $('reviewName').textContent = L.name;
+    $('reviewInfo').textContent = L.W + '×' + L.H + '・' + (L.file.size / 1048576).toFixed(1) + 'MB';
+    $('review').classList.add('open');
+  }
+  function closeReview() { $('review').classList.remove('open'); }
+
+  function shareLast() {
+    var f = state.last && state.last.file;
+    if (!f) return;
+    var data = { files: [f] };
+    if (!navigator.share || !navigator.canShare || !navigator.canShare(data)) {
+      toast('このブラウザは写真の共有に対応していません。下の「ダウンロード」で試してください。');
+      return;
+    }
+    navigator.share(data).then(function () {
+      closeReview();
+      toast('保存先に渡しました。受け箱に入ったか確かめてください。');
+    }).catch(function (e) {
+      if (e && e.name === 'AbortError') return;
+      toast('共有できませんでした（' + (e && (e.name || e.message)) + '）');
+    });
+  }
+
+  function downloadLast() {
+    var L = state.last;
+    if (!L) return;
+    var a = document.createElement('a');
+    a.href = L.url; a.download = L.name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- 設定・黒板の入力 ----------
+  function openSettings(msg) {
+    $('inWho').value = who();
+    $('inCompany').value = company();
+    $('settingsErr').textContent = msg || '';
+    $('camInfo').textContent = camInfoText();
+    $('sheetSettings').classList.add('open');
+  }
+  function saveSettings() {
+    var w = $('inWho').value.trim();
+    if (!w) { $('settingsErr').textContent = '撮影者の名前を入れてください。'; return; }
+    store.set('who', w);
+    store.set('company', $('inCompany').value.trim());
+    $('sheetSettings').classList.remove('open');
+    refreshInfo();
+  }
+
+  function openBoard() {
+    $('inJ').value = state.j; $('inN').value = state.n; $('inD').value = state.d; $('inP').value = state.p;
+    var sel = $('inProc');
+    if (PROCESSES.indexOf(state.proc) < 0 && state.proc) {
+      var o = document.createElement('option'); o.value = o.textContent = state.proc; sel.appendChild(o);
+    }
+    sel.value = state.proc;
+    $('inNote').value = state.note;
+    $('boardErr').textContent = '';
+    $('sheetBoard').classList.add('open');
+  }
+  function saveBoard() {
+    var j = $('inJ').value.trim(), d = $('inD').value.trim();
+    if (!j || !d) { $('boardErr').textContent = '工事番号と図面番号は必ず入れてください（ファイル名に使います）。'; return; }
+    state.j = j; state.n = $('inN').value.trim(); state.d = d; state.p = $('inP').value.trim();
+    state.proc = $('inProc').value; state.note = $('inNote').value.trim();
+    store.set('proc', state.proc); store.set('note', state.note);
+    $('sheetBoard').classList.remove('open');
+    refreshInfo();
+  }
+
+  var toastTimer = 0;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 4500);
+  }
+
+  // ---------- 準備 ----------
+  PROCESSES.forEach(function (p) {
+    var o = document.createElement('option');
+    o.value = p; o.textContent = p || '（なし）';
+    $('inProc').appendChild(o);
+  });
+
+  // シャッター：軽く押すと撮影、指をずらすと移動（場所は覚えておく）
+  var shut = $('shutter');
+  var spos = { x: parseFloat(store.get('sx', '0.9')), y: parseFloat(store.get('sy', '0.5')) };
+  if (!(spos.x >= 0 && spos.x <= 1)) spos.x = 0.9;
+  if (!(spos.y >= 0 && spos.y <= 1)) spos.y = 0.5;
+  function placeShutter() {
+    var W = window.innerWidth, H = window.innerHeight, r = 47;
+    shut.style.left = Math.min(W - r, Math.max(r, spos.x * W)) + 'px';
+    shut.style.top = Math.min(H - r, Math.max(r, spos.y * H)) + 'px';
+  }
+  var drag = null;
+  shut.addEventListener('pointerdown', function (e) {
+    if (shut.disabled) return;
+    e.preventDefault();
+    try { shut.setPointerCapture(e.pointerId); } catch (err) { }
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  });
+  shut.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 12) {
+      drag.moved = true;
+      shut.classList.add('drag');
+    }
+    if (drag.moved) {
+      spos.x = e.clientX / window.innerWidth;
+      spos.y = e.clientY / window.innerHeight;
+      placeShutter();
+    }
+  });
+  function endDrag(e, cancel) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var moved = drag.moved;
+    drag = null;
+    shut.classList.remove('drag');
+    if (moved) { store.set('sx', spos.x.toFixed(4)); store.set('sy', spos.y.toFixed(4)); }
+    else if (!cancel) shoot();
+  }
+  shut.addEventListener('pointerup', function (e) { endDrag(e, false); });
+  shut.addEventListener('pointercancel', function (e) { endDrag(e, true); });
+  shut.addEventListener('click', function (e) { if (e.detail === 0) shoot(); });
+  shut.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  window.addEventListener('resize', placeShutter);
+  window.addEventListener('orientationchange', function () { setTimeout(placeShutter, 300); });
+  placeShutter();
+  $('btnRetry').addEventListener('click', startCamera);
+  $('btnCorner').addEventListener('click', function () {
+    if (isFree()) { state.corner = 0; } else { state.corner = (state.corner + 1) % CORNERS.length; }
+    state.bx = state.by = NaN;
+    store.set('corner', state.corner); store.set('bx', ''); store.set('by', '');
+    refreshInfo();
+  });
+
+  // 黒板：画面の黒板を指で押さえて動かす
+  function toImage(e) {
+    var v = $('video'), rc = $('overlay').getBoundingClientRect();
+    if (!v.videoWidth || !rc.width) return null;
+    return {
+      x: (e.clientX - rc.left) / rc.width * v.videoWidth,
+      y: (e.clientY - rc.top) / rc.height * v.videoHeight,
+      W: v.videoWidth, H: v.videoHeight
+    };
+  }
+  var stage = $('stage');
+  stage.addEventListener('pointerdown', function (e) {
+    var pt = toImage(e);
+    if (!pt) return;
+    var r = boardRect(pt.W, pt.H);
+    if (pt.x < r.x || pt.x > r.x + r.w || pt.y < r.y || pt.y > r.y + r.h) return;
+    e.preventDefault();
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { }
+    state.dragBoard = { id: e.pointerId, dx: pt.x - r.x, dy: pt.y - r.y };
+    drawOverlay();
+  });
+  stage.addEventListener('pointermove', function (e) {
+    var g = state.dragBoard;
+    if (!g || e.pointerId !== g.id) return;
+    var pt = toImage(e);
+    if (!pt) return;
+    var r = boardRect(pt.W, pt.H);
+    var x = Math.min(pt.W - r.w, Math.max(0, pt.x - g.dx));
+    var y = Math.min(pt.H - r.h, Math.max(0, pt.y - g.dy));
+    state.bx = x / pt.W; state.by = y / pt.H;
+    drawOverlay();
+  });
+  function endBoardDrag(e) {
+    var g = state.dragBoard;
+    if (!g || e.pointerId !== g.id) return;
+    state.dragBoard = null;
+    if (isFree()) { store.set('bx', state.bx.toFixed(4)); store.set('by', state.by.toFixed(4)); }
+    refreshInfo();
+  }
+  stage.addEventListener('pointerup', endBoardDrag);
+  stage.addEventListener('pointercancel', endBoardDrag);
+  $('btnSize').addEventListener('click', function () { state.size = (state.size + 1) % SIZES.length; store.set('size', state.size); refreshInfo(); });
+  $('btnBoard').addEventListener('click', openBoard);
+  $('btnSettings').addEventListener('click', function () { openSettings(''); });
+  $('btnSettingsSave').addEventListener('click', saveSettings);
+  $('btnBoardSave').addEventListener('click', saveBoard);
+  $('btnBoardCancel').addEventListener('click', function () { $('sheetBoard').classList.remove('open'); });
+  $('btnRetake').addEventListener('click', closeReview);
+  $('btnShare').addEventListener('click', shareLast);
+  $('btnDownload').addEventListener('click', downloadLast);
+
+  var v = $('video');
+  v.addEventListener('loadedmetadata', drawOverlay);
+  v.addEventListener('resize', drawOverlay);
+  window.addEventListener('resize', drawOverlay);
+  window.addEventListener('orientationchange', function () { setTimeout(drawOverlay, 300); });
+  window.addEventListener('hashchange', function () { if (readHash()) { toast('黒板を切り替えました'); refreshInfo(); } });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    var live = state.stream && state.stream.getVideoTracks().some(function (t) { return t.readyState === 'live'; });
+    if (!live) startCamera();
+  });
+  setInterval(drawOverlay, 20000);
+
+  readHash();
+  refreshInfo();
+  startCamera();
+  if (!who()) openSettings('はじめに、撮影者の名前を入れてください。');
+  else if (!state.j || !state.d) openBoard();
+})();
+</script>
+</body>
+</html>
