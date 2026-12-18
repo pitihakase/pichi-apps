@@ -260,10 +260,11 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 
 <div id="toast" role="status"></div>
 
+<script src="seihin.js"></script>
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8';
+  var VERSION = '0.8.1';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -386,18 +387,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   }
 
   // ---------- この工事の図面（工事専用カメラ） ----------
-  // 製品の一覧。d = 製品番号（黒板と写真の名前に使う）、z = 図面（黒板と名前には出さず、写真の中の情報と検索にだけ使う）
-  // 本番では製品一覧（240本）に差し替える。いまは製品一覧の画面から写した10本
-  var PROJECT = {
-    name: 'サイトPC',
-    drawings: [
-      { d: '10CX28Y00A', z: 'C7', need: 3 }, { d: '10CX28Y00B', z: 'C7', need: 3 },
-      { d: '10CX28Y01A', z: 'C6', need: 3 }, { d: '10CX28Y01B', z: 'C6', need: 3 },
-      { d: '10CX28Y02A', z: 'C6', need: 3 }, { d: '10CX28Y02B', z: 'C6', need: 3 },
-      { d: '10CX28Y03A', z: 'C6', need: 3 }, { d: '10CX28Y03B', z: 'C6', need: 3 },
-      { d: '10CX28Y04A', z: 'C6', need: 3 }, { d: '10CX28Y04B', z: 'C6', need: 3 }
-    ]
-  };
+  // 製品の一覧は seihin.js にある（写真の集計と同じ一覧を使う）
+  var PROJECT = window.KOKUBAN_PROJECT || { name: '', drawings: [] };
   function zumenOf(d) { var x = findDrawing(d); return x && x.z ? x.z : ''; }
   function dkey(s) { return (s || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase(); }
   function loadJSON(k, def) { try { var v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
@@ -1408,6 +1399,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   startGeo();
   if (!who()) openSettings('はじめに、撮影者の名前を入れてください。');
   else if (!state.d) openPick();
+  if (!window.KOKUBAN_PROJECT) toast('製品の一覧を読めませんでした。電波のよい所で、ページを開き直してください。');
 })();
 </script>
 </body>
