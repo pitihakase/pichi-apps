@@ -9,6 +9,7 @@
 :root{--ink:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--bg:#f5f5f7;--panel:#fff;--accent:#0a7f3f;--accent2:#e6f4ea;--warn:#b25000;--bad:#c0392b}
 *{box-sizing:border-box}
 [hidden]{display:none !important}
+body.dropping::after{content:'ここにフォルダを落とすと開きます';position:fixed;inset:10px;z-index:40;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:var(--accent);background:rgba(230,244,234,.93);border:4px dashed var(--accent);border-radius:16px;pointer-events:none}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Yu Gothic UI","Meiryo","Hiragino Sans",system-ui,sans-serif;font-size:14px}
 body{display:flex;flex-direction:column}
 button,select,input{font:inherit;color:inherit}
@@ -184,7 +185,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.12';
+  var VERSION = '0.13';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -390,6 +391,18 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     await loadAll();
   }
 
+  // ---------- フォルダを、選ぶ窓を開かずに、ページの上へ落として開く ----------
+  function dragHasFiles(e) { return !!e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+  async function dropFolder(e) {
+    var it = e.dataTransfer.items && e.dataTransfer.items[0];
+    if (!FSA || !it || !it.getAsFileSystemHandle) { setStatus('このブラウザでは、落として開けません。パソコンの Edge か Chrome で開いてください'); return; }
+    try {
+      var h = await it.getAsFileSystemHandle();
+      if (!h || h.kind !== 'directory') { setStatus('落とすのは、写真の入ったフォルダにしてください（写真そのものは落とせません）'); return; }
+      await useRoot(h);
+    } catch (er) { setStatus('フォルダを開けませんでした（' + msg(er) + '）'); }
+  }
+
   // ---------- 絞り込み ----------
   function filtered(ignoreKey) {
     var d = $('fDate').value, w = $('fWho').value;
@@ -486,7 +499,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var ol = el('ol');
     ['iPhone の黒板カメラで撮って「受け箱に保存」を押す。写真は OneDrive の受け箱に入ります。',
      'OneDrive が、受け箱の写真をこのパソコンに自動で届けます（エクスプローラーの OneDrive の中の受け箱フォルダ）。',
-     '上の「フォルダを選ぶ」を押して、OneDrive の中の受け箱フォルダを選びます。選ぶ画面にはフォルダしか出ないので、写真は見えず、空に見えます。それで正しいので、そのまま「フォルダーの選択」を押してください。',
+     '上の「フォルダを選ぶ」を押して、OneDrive の中の受け箱フォルダを選びます。選ぶ画面にはフォルダしか出ないので、写真は見えず、空に見えます。それで正しいので、そのまま「フォルダーの選択」を押してください。Edge では窓の中に「モバイルからアップロード」というボタンも出ますが、これは Edge が付けている物で、このページでは使いません。',
+     '窓を開かずに済ませたいときは、エクスプローラーから受け箱フォルダを、このページの上へ引きずって落としてください。同じように開けます。',
      '「このサイトにファイルの表示を許可しますか」と聞かれたら「許可」を押します。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
     d.appendChild(ol);
     if (S.noFsa || !FSA) {
@@ -1727,6 +1741,9 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
   // ---------- 準備 ----------
   $('btnPick').addEventListener('click', pickFolder);
+  document.addEventListener('dragover', function (e) { if (!dragHasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; document.body.classList.add('dropping'); });
+  document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+  document.addEventListener('drop', function (e) { if (!dragHasFiles(e)) return; e.preventDefault(); document.body.classList.remove('dropping'); dropFolder(e); });
   $('btnLast').addEventListener('click', openLast);
   $('btnReload').addEventListener('click', loadAll);
   $('dirInput').addEventListener('change', function () { loadFromInput(this.files); this.value = ''; });
