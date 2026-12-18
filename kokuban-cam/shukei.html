@@ -160,7 +160,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   <div id="keys"></div>
   <div id="right">
     <div class="tabs" id="tabs">
-      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="gantt">実績工程表</button><button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="reedit">写真再編集</button><button type="button" data-t="move">製品ごとに分ける</button>
+      <button type="button" data-t="photos" class="on">写真</button><button type="button" data-t="list">名前の一覧</button><button type="button" data-t="sum">集計</button><button type="button" data-t="gantt">実績工程表</button><button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="reedit">写真再編集</button><button type="button" data-t="move">集める・分ける</button>
     </div>
     <div id="pane"></div>
   </div>
@@ -174,7 +174,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.10';
+  var VERSION = '0.11';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -362,7 +362,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       if (S.lastDest && !S.dest && (await perm(S.lastDest, 'readwrite'))) S.dest = S.lastDest;
       showFolders();
       await loadAll();
-      if (S.lastDest && !S.dest) setStatus('移す先は、「製品ごとに分ける」の「前回の移す先を使う」から開いてください');
+      if (S.lastDest && !S.dest) setStatus('集める先（移す先）は、「集める・分ける」の「前回の集める先を使う」から開いてください');
     } catch (e) { setStatus('前回のフォルダを開けませんでした（' + msg(e) + '）'); }
   }
   async function openLastDest() {
@@ -1418,85 +1418,120 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     }
     return out;
   }
+  // 集める（1つのフォルダにそのまま入れる）か、分ける（製品番号ごとのフォルダに入れる）か
+  S.mvMode = lsGet('mvMode', 'gather');
+  function isGather() { return S.mvMode !== 'split'; }
+  function destWord() { return isGather() ? '集める先' : '移す先'; }
+  async function planGather(list) {
+    var names = {}, planned = {}, out = [];
+    for await (var pair of S.dest.entries()) if (pair[1].kind === 'file') names[fold(pair[0])] = 1;
+    list.forEach(function (e) {
+      var it = { e: e, dir: S.dest, folder: '', state: '' }, k = fold(e.name);
+      if (names[k]) it.state = 'exists';
+      else if (planned[k]) it.state = 'dup';
+      else { it.state = 'move'; planned[k] = 1; }
+      out.push(it);
+    });
+    return out;
+  }
   function renderMove(pane) {
     if (!FSA || !S.entries.some(function (e) { return e.handle; })) {
       pane.appendChild(el('div', 'empty', 'このブラウザ（またはこの開き方）では使えません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
       return;
     }
+    var mode = el('div', 'bar');
+    [['gather', '1つのフォルダに集める'], ['split', '製品ごとのフォルダに分ける']].forEach(function (x) {
+      var b = el('button', S.mvMode === x[0] || (x[0] === 'gather' && isGather()) ? 'primary' : '', x[1]); b.type = 'button';
+      b.addEventListener('click', function () { S.mvMode = x[0]; lsSet('mvMode', x[0]); render(); });
+      mode.appendChild(b);
+    });
+    pane.appendChild(mode);
+    var W = destWord();
     var bar = el('div', 'bar');
-    var b1 = el('button', S.dest ? '' : 'primary', S.dest ? '移す先を選び直す' : '移す先のフォルダを選ぶ');
+    var b1 = el('button', S.dest ? '' : 'primary', S.dest ? W + 'を選び直す' : W + 'のフォルダを選ぶ');
     b1.type = 'button'; b1.addEventListener('click', pickDest); bar.appendChild(b1);
     if (!S.dest && S.lastDest) {
-      var b2 = el('button', 'primary', '前回の移す先（' + S.lastDest.name + '）を使う');
+      var b2 = el('button', 'primary', '前回の' + W + '（' + S.lastDest.name + '）を使う');
       b2.type = 'button'; b2.addEventListener('click', openLastDest); bar.appendChild(b2);
     }
-    bar.appendChild(el('b', '', S.dest ? '移す先：' + S.dest.name : '移す先はまだ選んでいません'));
+    bar.appendChild(el('b', '', S.dest ? W + '：' + S.dest.name : W + 'はまだ選んでいません'));
     pane.appendChild(bar);
-    pane.appendChild(el('p', 'msg', '今出ている写真（左で選んだ製品と、上の絞り込みに当てはまる写真）を、移す先の中の製品番号のフォルダへ移します。今の対象：' + scopeText() + '\n' +
-      'フォルダがなければ作り、もうあればその中へ入れます。前からある写真やファイルには触りません。移した写真も、枚数に入ります。'));
+    if (isGather()) {
+      pane.appendChild(el('p', 'msg', '読み込んだフォルダ（中のフォルダも）から、黒板カメラの写真を探して、集める先のフォルダ1つにそのまま移します。今の対象：' + scopeText() + '\n' +
+        '集める先に同じ名前の写真があれば移しません。集める先の中にもう入っている写真には触りません。集めた写真も、枚数に入ります。\n' +
+        '散らばっている写真を集めるときは、「フォルダを選ぶ」で広いフォルダ（例：OneDrive の「画像」）を選んでから使います。名前が「IMG_…」の写真は、先に「名前の付け直し」で名前を直すと集められます。'));
+    } else {
+      pane.appendChild(el('p', 'msg', '今出ている写真（左で選んだ製品と、上の絞り込みに当てはまる写真）を、移す先の中の製品番号のフォルダへ移します。今の対象：' + scopeText() + '\n' +
+        'フォルダがなければ作り、もうあればその中へ入れます。前からある写真やファイルには触りません。移した写真も、枚数に入ります。'));
+    }
     renderOp(pane, 'move');
     if (!S.dest) return;
     var all = filtered(false);
-    var keep = all.filter(function (e) { return e.destDepth >= 1; }).length;
-    var list = all.filter(function (e) { return !(e.destDepth >= 1); });
+    var inDest = isGather() ? function (e) { return e.destDepth !== undefined; } : function (e) { return e.destDepth >= 1; };
+    var keep = all.filter(inDest).length;
+    var list = all.filter(function (e) { return !inDest(e); });
     if (!list.length) {
-      pane.appendChild(el('div', 'empty', keep ? '分ける写真はありません。出ている ' + keep + ' 枚は、もう移す先のフォルダの中にあります。' : '当てはまる写真がありません'));
+      pane.appendChild(el('div', 'empty', keep ? (isGather() ? '集める写真はありません。出ている ' + keep + ' 枚は、もう集める先の中にあります。' : '分ける写真はありません。出ている ' + keep + ' 枚は、もう移す先のフォルダの中にあります。') : '当てはまる写真がありません'));
       return;
     }
     var box = el('div');
     box.appendChild(el('p', 'msg', '確かめています…'));
     pane.appendChild(box);
     var token = ++S.moveToken;
-    planMove(list).then(function (plan) {
+    (isGather() ? planGather(list) : planMove(list)).then(function (plan) {
       if (token !== S.moveToken || S.tab !== 'move') return;
       S.plan = plan;
       drawPlan(box, plan, keep);
     }).catch(function (er) { if (token === S.moveToken) box.textContent = '確かめられませんでした（' + msg(er) + '）'; });
   }
-  var MSTATE = { move: 'このフォルダへ移します', 'new': 'フォルダを作って移します', exists: '同じ写真が移す先にもうある（移しません）', dup: '同じ写真がほかの場所にもある（あちらを移すので、こちらは移しません）' };
+  function mstate(st) {
+    return { move: 'このフォルダへ移します', 'new': 'フォルダを作って移します', exists: '同じ写真が' + destWord() + 'にもうある（移しません）', dup: '同じ写真がほかの場所にもある（あちらを移すので、こちらは移しません）' }[st];
+  }
+  var SHOW_MAX = 300;   // 何千枚のときも画面が重くならないよう、表は先頭のこの数だけ出す
   function drawPlan(box, plan, keep) {
     box.textContent = '';
     var n = plan.filter(function (it) { return it.state === 'move' || it.state === 'new'; }).length;
     var newDirs = uniq(plan.filter(function (it) { return it.state === 'new'; }).map(function (it) { return fold(it.folder); })).length;
     var bar = el('div', 'bar');
-    var go = el('button', 'primary', '製品ごとに分ける（' + n + ' 枚）');
+    var go = el('button', 'primary', (isGather() ? '1つのフォルダに集める（' : '製品ごとに分ける（') + n + ' 枚）');
     go.type = 'button'; go.disabled = !n; go.addEventListener('click', doMove);
     bar.appendChild(go);
     bar.appendChild(el('b', '', '対象：' + scopeText()));
     if (newDirs) bar.appendChild(el('span', '', '新しく作るフォルダ：' + newDirs + ' 個'));
-    if (keep) bar.appendChild(el('span', '', 'もう移す先のフォルダの中にある写真 ' + keep + ' 枚は、そのままです'));
+    if (keep) bar.appendChild(el('span', '', (isGather() ? 'もう集める先にある写真 ' : 'もう移す先のフォルダの中にある写真 ') + keep + ' 枚は、そのままです'));
     box.appendChild(bar);
     var t = el('table'), hr = el('tr');
-    ['名前', '今の場所', '移す先', '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
+    ['名前', '今の場所', destWord(), '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
     var th = el('thead'); th.appendChild(hr); t.appendChild(th);
     var tb = el('tbody');
-    plan.forEach(function (it) {
+    plan.slice(0, SHOW_MAX).forEach(function (it) {
       var tr = el('tr');
       tr.appendChild(el('td', '', it.e.name));
       tr.appendChild(el('td', '', it.e.loc));
-      tr.appendChild(el('td', '', S.dest.name + '/' + it.folder));
-      tr.appendChild(el('td', it.state === 'exists' || it.state === 'dup' ? 'warn' : '', MSTATE[it.state]));
+      tr.appendChild(el('td', '', S.dest.name + (it.folder ? '/' + it.folder : '')));
+      tr.appendChild(el('td', it.state === 'exists' || it.state === 'dup' ? 'warn' : '', mstate(it.state)));
       tb.appendChild(tr);
     });
     t.appendChild(tb);
     box.appendChild(t);
+    if (plan.length > SHOW_MAX) box.appendChild(el('p', 'msg', 'ほか ' + (plan.length - SHOW_MAX) + ' 枚（表は先頭の ' + SHOW_MAX + ' 枚だけ出しています。ボタンを押すと全部移します）'));
   }
   async function doMove() {
     var todo = (S.plan || []).filter(function (it) { return it.state === 'move' || it.state === 'new'; });
     if (!todo.length || !S.dest) return;
-    var scope = scopeText();
-    if (!window.confirm(todo.length + ' 枚の写真を、「' + S.dest.name + '」の中の製品番号のフォルダへ移します。\n\n対象：' + scope +
-      '\n\n元の場所（受け箱など）からはなくなります。あとで「元に戻す」で戻せます。よろしいですか？')) return;
+    var scope = scopeText(), G = isGather();
+    if (!window.confirm(todo.length + ' 枚の写真を、' + (G ? '「' + S.dest.name + '」に集めます（移します）。' : '「' + S.dest.name + '」の中の製品番号のフォルダへ移します。') + '\n\n対象：' + scope +
+      '\n\n元の場所からはなくなります。あとで「元に戻す」で戻せます。よろしいですか？')) return;
     if (!(await askWrite(todo.map(function (it) { return it.e; }).concat([{ top: 'dest' }])))) return;
     var made = {};
-    var op = newOp('move', '製品ごとに分ける（対象：' + scope + '）');
+    var op = newOp('move', (G ? '1つのフォルダに集める（集める先：' + S.dest.name + '・' : '製品ごとに分ける（') + '対象：' + scope + '）');
     op.madeDirs = [];
     for (var i = 0; i < todo.length; i++) {
       setStatus('移しています… ' + (i + 1) + ' / ' + todo.length);
       var it = todo[i];
-      var rec = { fromDir: it.e.dir, fromName: it.e.name, fromLoc: it.e.loc, toName: it.e.name, toLoc: S.dest.name + '/' + it.folder, top: it.e.top };
+      var rec = { fromDir: it.e.dir, fromName: it.e.name, fromLoc: it.e.loc, toName: it.e.name, toLoc: S.dest.name + (it.folder ? '/' + it.folder : ''), top: it.e.top };
       try {
-        var d = it.dir || made[fold(it.folder)];
+        var d = G ? S.dest : it.dir || made[fold(it.folder)];
         if (!d) { d = await S.dest.getDirectoryHandle(it.folder, { create: true }); made[fold(it.folder)] = d; op.madeDirs.push(it.folder); }
         rec.toDir = d;
         await moveFile(it.e, d, it.e.name);
@@ -1504,7 +1539,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       } catch (er) { rec.err = msg(er); }
       op.items.push(rec);
     }
-    await finishOp(op, '製品ごとのフォルダへ移しました');
+    await finishOp(op, G ? '1つのフォルダに集めました' : '製品ごとのフォルダへ移しました');
   }
 
   // ---------- さっきの結果と、元に戻す ----------
@@ -1553,7 +1588,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       ['前', '後', '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
       var th = el('thead'); th.appendChild(hr); tb.appendChild(th);
       var body = el('tbody');
-      op.items.forEach(function (x) {
+      op.items.slice(0, SHOW_MAX).forEach(function (x) {
         var tr = el('tr');
         tr.appendChild(el('td', '', x.fromLoc + '/' + x.fromName));
         tr.appendChild(el('td', '', x.toLoc + '/' + x.toName));
@@ -1563,6 +1598,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       });
       tb.appendChild(body);
       box.appendChild(tb);
+      if (op.items.length > SHOW_MAX) box.appendChild(el('div', 'msg', 'ほか ' + (op.items.length - SHOW_MAX) + ' 枚（表は先頭の ' + SHOW_MAX + ' 枚だけ出しています）'));
     }
     pane.appendChild(box);
   }
