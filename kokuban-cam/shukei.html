@@ -159,7 +159,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.5';
+  var VERSION = '0.6';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
 
@@ -205,12 +205,14 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       var name = pair[0], h = pair[1];
       if (h.kind === 'directory') {
         var r = rel.concat([name]);
-        if (o.sub && r.join('/') !== o.skip) await scanDir(h, r, o, out);
+        if (o.sub && r.join('/') !== o.skip) { o.stat.dirs++; await scanDir(h, r, o, out); }
+        else if (!o.sub) o.stat.skipped++;
         continue;
       }
       var loc = [o.label].concat(rel).join('/');
-      if (/\.hei[cf]$/i.test(name)) { if (o.heic) o.heic.push(loc + '/' + name); continue; }
-      if (!/\.jpe?g$/i.test(name)) continue;
+      var kind = /\.hei[cf]$/i.test(name) ? 'heic' : /\.(png|gif|webp|bmp)$/i.test(name) ? 'img' : '';
+      if (kind) { o.extra.push({ name: name, loc: loc, path: loc + '/' + name, handle: h, dir: dir, file: null, kind: kind }); continue; }
+      if (!/\.jpe?g$/i.test(name)) { o.stat.other++; if (o.stat.otherNames.length < 5 && !/^(desktop\.ini|thumbs\.db|\.ds_store)$/i.test(name)) o.stat.otherNames.push(name); continue; }
       out.push({ name: name, loc: loc, path: loc + '/' + name, handle: h, dir: dir, file: null, p: parseName(name),
         top: o.top, destDepth: o.inDest ? rel.length : undefined });
     }
@@ -218,7 +220,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   async function loadAll() {
     if (!S.root && !S.dest) return;
     setStatus('読み込み中…');
-    var out = [], heic = [];
+    var out = [], extra = [], stat = { dirs: 0, skipped: 0, other: 0, otherNames: [] };
     var rn = S.root ? S.root.name : '', dn = S.dest ? S.dest.name : '';
     if (dn && dn === rn) dn += '（移す先）';
     try {
@@ -228,23 +230,37 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         if (!rel) rel2 = await S.dest.resolve(S.root); // 受け箱が移す先の中
       }
       var same = !!rel && rel.length === 0;
-      if (S.root) await scanDir(S.root, [], { label: rn, top: 'root', sub: same || $('chkSub').checked, skip: rel && rel.length ? rel.join('/') : null, inDest: same, heic: heic }, out);
-      if (S.dest && !same) await scanDir(S.dest, [], { label: dn, top: 'dest', sub: true, skip: rel2 ? rel2.join('/') : null, inDest: true, heic: heic }, out);
-    } catch (e) { setStatus('読み込めませんでした（' + msg(e) + '）'); return; }
-    S.heic = heic;
+      if (S.root) await scanDir(S.root, [], { label: rn, top: 'root', sub: same || $('chkSub').checked, skip: rel && rel.length ? rel.join('/') : null, inDest: same, extra: extra, stat: stat }, out);
+      if (S.dest && !same) await scanDir(S.dest, [], { label: dn, top: 'dest', sub: true, skip: rel2 ? rel2.join('/') : null, inDest: true, extra: extra, stat: stat }, out);
+    } catch (e) {
+      S.loaded = true; S.loadErr = msg(e); S.entries = []; S.extras = []; S.stat = stat;
+      render(); setStatus('読み込めませんでした（' + msg(e) + '）'); return;
+    }
+    setExtras(extra, stat);
     setEntries(out);
   }
+  function setExtras(extra, stat) {
+    extra.sort(function (a, b) { return nat.compare(a.path, b.path); });
+    S.extras = extra; S.stat = stat; S.loaded = true; S.loadErr = '';
+    S.heic = extra.filter(function (x) { return x.kind === 'heic'; }).map(function (x) { return x.path; });
+  }
   function loadFromInput(files) {
-    var out = [];
+    var out = [], extra = [], stat = { dirs: 0, skipped: 0, other: 0, otherNames: [] }, dirs = {};
     Array.prototype.forEach.call(files, function (f) {
-      if (!/\.jpe?g$/i.test(f.name)) return;
       var parts = (f.webkitRelativePath || f.name).split('/');
       if (!$('chkSub').checked && parts.length > 2) return;
       var loc = parts.slice(0, -1).join('/');
+      dirs[loc] = 1;
+      var kind = /\.hei[cf]$/i.test(f.name) ? 'heic' : /\.(png|gif|webp|bmp)$/i.test(f.name) ? 'img' : '';
+      if (kind) { extra.push({ name: f.name, loc: loc, path: parts.join('/'), handle: null, dir: null, file: f, kind: kind }); return; }
+      if (!/\.jpe?g$/i.test(f.name)) { stat.other++; if (stat.otherNames.length < 5) stat.otherNames.push(f.name); return; }
       out.push({ name: f.name, loc: loc, path: parts.join('/'), handle: null, dir: null, file: f, p: parseName(f.name), top: 'root' });
     });
     var first = files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : '';
-    S.root = null; S.dest = null; S.heic = [];
+    S.root = null; S.dest = null;
+    stat.dirs = Math.max(0, Object.keys(dirs).length - 1);
+    S.inputName = first;
+    setExtras(extra, stat);
     $('folderName').textContent = first ? 'フォルダ：' + first + '（見るだけ）' : '';
     $('btnReload').disabled = true;
     setEntries(out);
@@ -370,16 +386,15 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
   function render() {
     var all = S.entries.length, good = S.entries.filter(function (e) { return e.p; }).length;
-    if (all) setStatus('写真 ' + good + ' 枚' + (all - good ? '（名前の形が違う写真 ' + (all - good) + ' 枚 →「名前の付け直し」か「写真再編集」）' : ''));
+    var any = all + (S.extras ? S.extras.length : 0);
+    if (S.loaded) setStatus(any ? '写真 ' + good + ' 枚' + (all - good ? '（名前の形が違う写真 ' + (all - good) + ' 枚 →「名前の付け直し」か「写真再編集」）' : '') : '写真が見つかりませんでした');
     renderKeys();
     Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-t') === S.tab); });
     freeUrls();
     var pane = $('pane');
     pane.textContent = '';
-    if (!all) {
-      renderStart(pane);
-      return;
-    }
+    if (!S.loaded) { renderStart(pane); return; }
+    if (!any || S.loadErr) { renderEmptyFolder(pane); return; }
     if (S.tab === 'photos') renderPhotos(pane);
     else if (S.tab === 'list') renderList(pane);
     else if (S.tab === 'sum') renderSum(pane);
@@ -387,6 +402,47 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     else if (S.tab === 'fix') renderFix(pane);
     else if (S.tab === 'reedit') renderReedit(pane);
     else renderMove(pane);
+  }
+  function folderNames() {
+    var t = [];
+    if (S.root) t.push('「' + S.root.name + '」');
+    if (S.dest) t.push('移す先「' + S.dest.name + '」');
+    if (!t.length && S.inputName) t.push('「' + S.inputName + '」');
+    return t.join('と');
+  }
+  function folderSummary() {
+    var all = S.entries.length, good = S.entries.filter(function (e) { return e.p; }).length, st = S.stat || {};
+    var ex = S.extras || [], heic = ex.filter(function (x) { return x.kind === 'heic'; }).length, img = ex.length - heic;
+    var t = [];
+    t.push('黒板カメラの名前の写真 ' + good + ' 枚');
+    if (all - good) t.push('名前の形が違う写真 ' + (all - good) + ' 枚');
+    if (heic) t.push('HEIC の写真 ' + heic + ' 枚（ここでは表示できません）');
+    if (img) t.push('ほかの形の画像 ' + img + ' 枚');
+    if (st.other) t.push('写真ではないファイル ' + st.other + ' 個');
+    if (!all && !ex.length && !st.other) t = ['ファイルが1つも見つかりませんでした'];
+    return folderNames() + ' の中：' + t.join('、') + (st.dirs ? '（中のフォルダ ' + st.dirs + ' 個も見ました）' : '') +
+      (st.skipped ? '（中のフォルダ ' + st.skipped + ' 個は見ていません。「中のフォルダも探す」に印を付けると見ます）' : '');
+  }
+  function renderEmptyFolder(pane) {
+    var d = el('div', 'start');
+    d.appendChild(el('h2', '', S.loadErr ? 'フォルダを読めませんでした' : 'このフォルダには写真がありませんでした'));
+    if (S.loadErr) d.appendChild(el('p', 'warn', folderNames() + ' を読もうとして、止まりました（' + S.loadErr + '）。もう一度「読み込み直す」を押してください。'));
+    else {
+      d.appendChild(el('p', '', folderSummary()));
+      if (S.stat && S.stat.otherNames.length) d.appendChild(el('p', 'msg', '見つかったファイルの例：' + S.stat.otherNames.join('、')));
+    }
+    var box = el('div', 'box');
+    box.appendChild(el('p', '', '確かめること'));
+    var ol = el('ol');
+    ['選んだのが OneDrive の中の受け箱フォルダか（エクスプローラーの左の「OneDrive」の中）。',
+     'エクスプローラーで受け箱を開くと、写真が入っているか。入っていなければ、まだ届いていません（iPhone で「受け箱に保存」したか、OneDrive が同期中でないか）。',
+     '写真がさらに中のフォルダに入っているなら、「中のフォルダも探す」に印が付いているか。'].forEach(function (x) { ol.appendChild(el('li', '', x)); });
+    box.appendChild(ol);
+    d.appendChild(box);
+    var b = el('button', 'primary big', '別のフォルダを選ぶ'); b.type = 'button';
+    b.addEventListener('click', pickFolder);
+    d.appendChild(b);
+    pane.appendChild(d);
   }
   function renderStart(pane) {
     var d = el('div', 'start');
@@ -428,13 +484,25 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     };
     row('すべて', list.length, '');
     keys.forEach(function (k) { row(k, g[k].length, k); });
-    if (S.key && !g[S.key]) row(S.key, 0, S.key);
+    if (S.key && S.key !== '#other' && !g[S.key]) row(S.key, 0, S.key);
+    var on = otherList().length;
+    if (on || S.key === '#other') row('名前の形が違う写真など', on, '#other');
   }
 
   // 写真：同じ図面をまとめて並べる
+  // 決まった名前でない写真・HEIC・ほかの画像（日付や撮影者では絞れないので、そのときは出さない）
+  function otherList() {
+    if ($('fDate').value || $('fWho').value) return [];
+    if (S.key && S.key !== '#other') return [];
+    var q = $('fName').value.normalize('NFKC').trim().toUpperCase();
+    return S.entries.filter(function (e) { return !e.p; }).concat(S.extras || []).filter(function (e) {
+      return !q || e.name.normalize('NFKC').toUpperCase().indexOf(q) >= 0;
+    });
+  }
   function renderPhotos(pane) {
-    var list = filtered(false);
-    if (!list.length) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    var list = S.key === '#other' ? [] : filtered(false), others = otherList();
+    pane.appendChild(el('p', 'msg', folderSummary()));
+    if (!list.length && !others.length) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
     var g = groupBy(list), keys = Object.keys(g).sort(nat.compare);
     S.view = [];
     S.io = new IntersectionObserver(function (items) {
@@ -478,6 +546,33 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       sec.appendChild(grid);
       pane.appendChild(sec);
     });
+    if (others.length) {
+      var sec = el('div', 'sect');
+      var h = el('h3', '', '名前の形が違う写真など　');
+      h.appendChild(el('span', '', others.length + ' 枚（数には入りません。JPEG は「名前の付け直し」か「写真再編集」で直せます）'));
+      sec.appendChild(h);
+      var grid = el('div', 'grid');
+      others.forEach(function (e) {
+        var c = el('div', 'card');
+        var ph = el('div', 'ph', e.kind === 'heic' ? 'HEIC（ここでは表示できません）' : '読み込み中…');
+        c.appendChild(ph);
+        if (e.kind !== 'heic') {
+          var i = S.view.length;
+          S.view.push(e);
+          ph.setAttribute('data-i', i);
+          S.io.observe(ph);
+          c.addEventListener('click', function () { openViewer(i); });
+        }
+        var cap = el('div', 'cap');
+        cap.appendChild(el('b', '', e.name));
+        cap.appendChild(document.createElement('br'));
+        cap.appendChild(document.createTextNode(e.loc));
+        c.appendChild(cap);
+        grid.appendChild(c);
+      });
+      sec.appendChild(grid);
+      pane.appendChild(sec);
+    }
   }
 
   // 名前の一覧
