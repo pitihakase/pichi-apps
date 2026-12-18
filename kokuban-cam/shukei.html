@@ -159,7 +159,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.6';
+  var VERSION = '0.7';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
 
@@ -451,7 +451,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var ol = el('ol');
     ['iPhone の黒板カメラで撮って「受け箱に保存」を押す。写真は OneDrive の受け箱に入ります。',
      'OneDrive が、受け箱の写真をこのパソコンに自動で届けます（エクスプローラーの OneDrive の中の受け箱フォルダ）。',
-     '上の「フォルダを選ぶ」を押して、OneDrive の中の受け箱フォルダを選びます。',
+     '上の「フォルダを選ぶ」を押して、OneDrive の中の受け箱フォルダを選びます。選ぶ画面にはフォルダしか出ないので、写真は見えず、空に見えます。それで正しいので、そのまま「フォルダーの選択」を押してください。',
      '「このサイトにファイルの表示を許可しますか」と聞かれたら「許可」を押します。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
     d.appendChild(ol);
     if (S.noFsa || !FSA) {
@@ -538,6 +538,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         cap.appendChild(document.createTextNode('　' + e.p.who));
         cap.appendChild(document.createElement('br'));
         cap.appendChild(document.createTextNode(e.p.date + ' ' + e.p.time));
+        cap.appendChild(document.createElement('br'));
+        cap.appendChild(document.createTextNode('場所：' + e.loc));
         c.appendChild(cap);
         c.addEventListener('click', function () { openViewer(i); });
         grid.appendChild(c);
