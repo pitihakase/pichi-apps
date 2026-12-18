@@ -182,11 +182,10 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   <div class="vbar"><button id="vPrev" type="button">← 前</button><span id="vInfo"></span><button id="vNext" type="button">次 →</button><button id="vClose" type="button">閉じる（Esc）</button></div>
 </div>
 
-<script src="seihin.js"></script>
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.16';
+  var VERSION = '0.17';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -209,8 +208,19 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   var RE = /^([^_]+)_(?:([^_]+)_)?(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;   // 製品番号_（検査）_日時_撮影者
   var nat = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
-  // ---------- カメラに登録した製品の一覧（seihin.js） ----------
-  var REG = ((window.KOKUBAN_PROJECT || {}).drawings || []).map(function (x) { return { key: clean(x.d), z: x.z || '' }; });
+  // ---------- カメラに登録した製品の一覧（このページに内蔵） ----------
+  // 黒板カメラ（index.html）にも、同じ一覧を内蔵している。直すときは、両方を同じ中身にする
+  var PROJECT = {
+    name: 'サイトPC',
+    drawings: [
+        { d: '10CX28Y00A', z: 'C7', need: 3 }, { d: '10CX28Y00B', z: 'C7', need: 3 },
+        { d: '10CX28Y01A', z: 'C6', need: 3 }, { d: '10CX28Y01B', z: 'C6', need: 3 },
+        { d: '10CX28Y02A', z: 'C6', need: 3 }, { d: '10CX28Y02B', z: 'C6', need: 3 },
+        { d: '10CX28Y03A', z: 'C6', need: 3 }, { d: '10CX28Y03B', z: 'C6', need: 3 },
+        { d: '10CX28Y04A', z: 'C6', need: 3 }, { d: '10CX28Y04B', z: 'C6', need: 3 }
+    ]
+  };
+  var REG = PROJECT.drawings.map(function (x) { return { key: clean(x.d), z: x.z || '' }; });
   var REGMAP = {};
   REG.forEach(function (r) { REGMAP[fold(r.key)] = r; });
   function canon(k) { var r = REGMAP[fold(k)]; return r ? r.key : k; }   // 全角や小文字で書かれていても、登録した書き方にそろえる
