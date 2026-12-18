@@ -60,7 +60,13 @@ main{flex:1;display:flex;min-height:0}
 .ibar button{padding:8px 14px;font-size:15px}
 .ibar button.on,.ibar button.on:hover{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
 .ibar button .n{font-size:12px;margin-left:8px;opacity:.85}
-.none{color:var(--muted);font-size:13px;padding:0 0 6px}
+.irow{display:flex;flex-wrap:wrap;gap:16px 14px;align-items:flex-start}
+.igroup{max-width:100%}
+.igroup h3{margin:0 0 6px;font-size:14px;line-height:1.35;min-height:2.7em;display:flex;align-items:flex-end;gap:8px}
+.igroup h3 span{color:var(--muted);font-weight:400;white-space:nowrap}
+.igroup .cards{display:flex;flex-wrap:wrap;gap:10px}
+.igroup .card{width:230px}
+.igroup .nophoto{width:230px;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:#fafafa}
 #pane{flex:1;overflow:auto;background:var(--panel);padding:14px 16px}
 .sect h3{margin:14px 0 8px;font-size:15px}
 .sect h3 span{color:var(--muted);font-weight:400}
@@ -185,7 +191,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.19';
+  var VERSION = '0.20';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -708,18 +714,21 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.io = lazyImages(pane);
     var groups = S.insp === N ? [['検査項目を選ばずに撮った写真', rest]]
       : INSPECTIONS[S.insp][2].map(function (t, i) { return [(i + 1) + '. ' + t, by[S.insp][i]]; });
+    // 内容ごとのかたまりを、横に並べる（画面の幅で折り返す）。写真がまだ無い内容は、同じ大きさの空の枠を置く
+    var row = el('div', 'irow');
     groups.forEach(function (gr) {
-      var sec = el('div', 'sect'), hh = el('h3', '', gr[0] + '　');
+      var n = Math.max(1, gr[1].length);
+      var box = el('div', 'igroup'), hh = el('h3', '', gr[0]);
+      box.style.width = (n * 230 + (n - 1) * 10) + 'px';
       hh.appendChild(el('span', '', gr[1].length + ' 枚'));
-      sec.appendChild(hh);
-      if (!gr[1].length) sec.appendChild(el('div', 'none', 'まだ写真がありません'));
-      else {
-        var grid = el('div', 'grid');
-        gr[1].sort(byStamp).forEach(function (e) { grid.appendChild(photoCard(e)); });
-        sec.appendChild(grid);
-      }
-      pane.appendChild(sec);
+      box.appendChild(hh);
+      var cards = el('div', 'cards');
+      if (!gr[1].length) cards.appendChild(el('div', 'nophoto', 'まだ写真がありません'));
+      else gr[1].sort(byStamp).forEach(function (e) { cards.appendChild(photoCard(e)); });
+      box.appendChild(cards);
+      row.appendChild(box);
     });
+    pane.appendChild(row);
   }
   function renderPhotos(pane) {
     renderOp(pane, 'move');
