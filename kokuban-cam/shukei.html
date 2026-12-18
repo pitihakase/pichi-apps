@@ -159,7 +159,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.7';
+  var VERSION = '0.8';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
 
@@ -177,16 +177,16 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     fix: null            // 名前の付け直しの結果
   };
   var FSA = !!window.showDirectoryPicker;
-  var RE = /^([^_]+)_(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;
+  var RE = /^([^_]+)_(?:([^_]+)_)?(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;   // 図面番号_（検査）_日時_撮影者
   var nat = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
   // ---------- ファイル名を読む ----------
   function parseName(name) {
     var m = RE.exec(name);
     if (!m) return null;
-    var d = m[2], t = m[3];
+    var d = m[3], t = m[4];
     return {
-      key: m[1], who: m[4], stamp: d + '-' + t,
+      key: m[1], insp: m[2] || '', who: m[5], stamp: d + '-' + t,
       date: d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8),
       time: t.slice(0, 2) + ':' + t.slice(2, 4) + ':' + t.slice(4, 6)
     };
@@ -535,7 +535,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         c.appendChild(ph);
         var cap = el('div', 'cap');
         cap.appendChild(el('b', '', e.p.key));
-        cap.appendChild(document.createTextNode('　' + e.p.who));
+        cap.appendChild(document.createTextNode('　' + e.p.who + (e.p.insp ? '　' + e.p.insp : '')));
         cap.appendChild(document.createElement('br'));
         cap.appendChild(document.createTextNode(e.p.date + ' ' + e.p.time));
         cap.appendChild(document.createElement('br'));
@@ -578,8 +578,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
 
   // 名前の一覧
-  var COLS = [['name', '名前'], ['key', '図面番号など'], ['dt', '撮影日時'], ['who', '撮影者'], ['loc', '場所']];
-  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
+  var COLS = [['name', '名前'], ['key', '図面番号など'], ['insp', '検査'], ['dt', '撮影日時'], ['who', '撮影者'], ['loc', '場所']];
+  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'insp' ? e.p.insp : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
   function renderList(pane) {
     var list = filtered(false).slice();
     var c = S.sort.col, dsc = S.sort.desc ? -1 : 1;
@@ -596,7 +596,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.view = list;
     list.forEach(function (e, i) {
       var r = el('tr', 'click');
-      [e.name, e.p.key, e.p.date + ' ' + e.p.time, e.p.who, e.loc]
+      [e.name, e.p.key, e.p.insp, e.p.date + ' ' + e.p.time, e.p.who, e.loc]
         .forEach(function (v) { r.appendChild(el('td', '', v)); });
       r.addEventListener('click', function () { openViewer(i); });
       tb.appendChild(r);
@@ -1002,7 +1002,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
           var x = new TextDecoder().decode(b.subarray(s + XMP.length + 1, e));
           r.dwg = r.dwg || xmpVal(x, 'kc:DrawingNo'); r.who = r.who || xmpVal(x, 'kc:Photographer');
           r.create = r.create || xmpVal(x, 'xmp:CreateDate'); r.job = r.job || xmpVal(x, 'kc:JobName');
-          r.reedit = r.reedit || xmpVal(x, 'kc:Reedit');
+          r.reedit = r.reedit || xmpVal(x, 'kc:Reedit'); r.icode = r.icode || xmpVal(x, 'kc:InspCode');
         }
       }
       p = p + 2 + len;
@@ -1017,7 +1017,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(r.dto || r.dt0132 || '');
     if (m) dt = m[1] + m[2] + m[3] + '-' + m[4] + m[5] + m[6];
     if (!dwg || !who || !dt) return { ok: false, why: !dwg && !who ? '黒板カメラの情報がない（「写真再編集」で入れられます）' : '情報が足りない（' + [!dwg && '図面番号', !dt && '撮影日時', !who && '撮影者'].filter(Boolean).join('・') + '）' };
-    return { ok: true, name: clean(dwg) + '_' + dt + '_' + clean(who) + '.jpg' };
+    return { ok: true, name: clean(dwg) + '_' + (r.icode ? clean(r.icode) + '_' : '') + dt + '_' + clean(who) + '.jpg' };
   }
 
   // 名前の付け直し
@@ -1493,8 +1493,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function today() { var t = new Date(); return '' + t.getFullYear() + ('0' + (t.getMonth() + 1)).slice(-2) + ('0' + t.getDate()).slice(-2); }
   function csvList() {
     var list = filtered(false).slice().sort(function (a, b) { return nat.compare(a.p.key, b.p.key) || (a.p.stamp < b.p.stamp ? -1 : 1); });
-    var rows = [['名前', '図面番号など', '撮影日', '撮影時刻', '撮影者', '場所']];
-    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.date, e.p.time, e.p.who, e.loc]); });
+    var rows = [['名前', '図面番号など', '検査', '撮影日', '撮影時刻', '撮影者', '場所']];
+    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.insp, e.p.date, e.p.time, e.p.who, e.loc]); });
     download('写真の一覧_' + today() + '.csv', rows);
   }
   function csvSum() {

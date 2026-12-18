@@ -126,6 +126,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <div id="side">
   <div class="info"><b id="infoMain">QR を読んでください</b><span id="infoSub"></span><span id="infoProg" class="prog"></span><span id="infoGeo" class="geo"></span></div>
   <button id="btnBoard" type="button">図面を選ぶ</button>
+  <button id="btnInsp" type="button">検査を選ぶ</button>
   <button id="btnGallery" type="button">撮った写真</button>
   <button id="btnCorner" type="button">右下<small>位置（指でも動く）</small></button>
   <button id="btnSize" type="button">中<small>黒板の大きさ</small></button>
@@ -213,6 +214,15 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   </div>
 </div>
 
+<div id="sheetInsp" class="sheet" aria-modal="true" role="dialog">
+  <div class="panel">
+    <div class="head"><h2>検査を選ぶ</h2><button id="btnInspNone" type="button">検査なし</button><button id="btnInspClose" type="button">閉じる</button></div>
+    <p>検査項目を選んでから、撮る内容を選びます。選んだ内容は黒板と写真の名前に入ります。</p>
+    <div class="seg" id="inspSeg" role="group" aria-label="検査項目"></div>
+    <div id="inspList" class="picklist"></div>
+  </div>
+</div>
+
 <div id="sheetBoard" class="sheet" aria-modal="true" role="dialog">
   <div class="panel">
     <div class="head"><h2>黒板の中身</h2><button id="btnBoardCancel" type="button">やめる</button><button id="btnBoardSave" class="primary" type="button">決定</button></div>
@@ -235,7 +245,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.6';
+  var VERSION = '0.7';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -251,7 +261,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   };
 
   var state = {
-    j: '', n: '', d: '', p: '',
+    j: '', n: '', d: '', p: '', k: -1, i: -1,
     corner: parseInt(store.get('corner', '0'), 10) || 0,
     bx: parseFloat(store.get('bx', '')),
     by: parseFloat(store.get('by', '')),
@@ -297,8 +307,62 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 
   function who() { return store.get('who', '').trim(); }
 
+  // ---------- 検査項目と、その中の撮る内容 ----------
+  // [黒板に出す名前, 写真の名前に入れる短い名前, 撮る内容の一覧]
+  var INSPECTIONS = [
+    ['型枠検査', '型枠検査', ['型枠寸法精度', '清掃状況', '剥離剤塗布状況']],
+    ['配筋検査(柱)', '配筋検査', ['主筋の鋼種、径、本数は合っているか', '主筋の位置、突出長は合っているか', '帯筋の鋼種、径、本数は合っているか',
+      '帯筋本数、位置、ピッチは合っているか', 'スプライススリーブの種類、直径、および本数', 'スプライススリーブの位置および主鉄筋の挿入状況']],
+    ['打設前検査(柱)', '打設前検査', ['鉄筋コンクリート付着状況', '製品状態', 'かぶり厚さ確認', 'リンクジョイントの径・位置・本数', '打込金物の種類・数・個数', '打設天端位置']],
+    ['製品検査', '製品検査', ['製品名・製造年月日・製造番号', '製品形状', '打込金物種類・数量・取付状態', 'インサート箇所', '仕上げ種類および程度', 'ひび割れ、欠損',
+      'ピンホール', '主筋位置・突出状況', '継手位置・配筋状態', '注排出口の数、閉塞状況', 'リンクジョイントの径・位置・数量', '清掃状況']]
+  ];
+  (function () {
+    var m = /^(\d+),(\d+)$/.exec(store.get('insp', ''));
+    if (m && INSPECTIONS[+m[1]] && INSPECTIONS[+m[1]][2][+m[2]]) { state.k = +m[1]; state.i = +m[2]; }
+  })();
+  // 今選んでいる検査（なければ null）。code は写真の名前に入る（例：配筋検査-3）
+  function insp() {
+    var g = INSPECTIONS[state.k];
+    if (!g || !g[2][state.i]) return null;
+    return { name: g[0], item: g[2][state.i], no: state.i + 1, code: g[1] + '-' + (state.i + 1) };
+  }
+  var inspTab = 0;
+  function renderInsp() {
+    var seg = $('inspSeg'), list = $('inspList');
+    seg.textContent = ''; list.textContent = '';
+    INSPECTIONS.forEach(function (g, k) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = g[0]; if (k === inspTab) b.className = 'on';
+      b.addEventListener('click', function () { inspTab = k; renderInsp(); });
+      seg.appendChild(b);
+    });
+    INSPECTIONS[inspTab][2].forEach(function (t, i) {
+      var r = document.createElement('div');
+      r.className = 'prow' + (state.k === inspTab && state.i === i ? ' cur' : '');
+      var n = document.createElement('div'); n.className = 'dn'; n.style.minWidth = '36px'; n.textContent = String(i + 1);
+      var c = document.createElement('div'); c.className = 'ct'; var bb = document.createElement('b'); bb.textContent = t; c.appendChild(bb);
+      r.appendChild(n); r.appendChild(c);
+      r.addEventListener('click', function () { setInsp(inspTab, i); });
+      list.appendChild(r);
+    });
+  }
+  function setInsp(k, i) {
+    state.k = k; state.i = i;
+    store.set('insp', k < 0 ? '' : k + ',' + i);
+    $('sheetInsp').classList.remove('open');
+    refreshInfo();
+  }
+  function openInsp() {
+    if (state.k >= 0) inspTab = state.k;
+    renderInsp();
+    $('sheetInsp').classList.add('open');
+  }
+
   function boardData(t) {
+    var q = insp();
     return {
+      insp: q ? q.name : '', item: q ? q.no + '. ' + q.item : '',
       name: state.n, dwg: state.d, no: nextNo(state.d), date: stamp(t).date, who: who()
     };
   }
@@ -359,7 +423,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   // ---------- 黒板を描く（画面のプレビューと写真の両方で使う） ----------
   function boardRect(W, H) {
     var base = Math.min(W, H);
-    var bw = base * SIZES[state.size][1];
+    var bw = base * SIZES[state.size][1] * (insp() ? 1.3 : 1); // 検査の行が増える分、黒板を大きくする
     var bh = bw * 0.75; // 横4：縦3（工事黒板の形）
     var m = base * 0.025;
     if (isFree()) {
@@ -422,8 +486,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var r = boardRect(W, H);
     // 行の高さの割合：工事名は2行まで入るよう高め
     // 撮影者の行の右端に、その人がその図面で撮った何枚目かを数字だけで入れる
-    var rows = [['工事名称', d.name, 1.4, 2, ''], ['図面番号', d.dwg, 1, 1, ''], ['日付', d.date, 1, 1, ''],
-      ['撮影者', d.who, 1, 1, d.dwg && d.no ? String(d.no) : '']];
+    var rows = [['工事名称', d.name, 1.4, 2, ''], ['図面番号', d.dwg, 1, 1, '']];
+    if (d.insp) rows.push(['検査項目', d.insp, 1, 1, ''], ['検査内容', d.item, 1.5, 2, '']);
+    rows.push(['日付', d.date, 1, 1, ''], ['撮影者', d.who, 1, 1, d.dwg && d.no ? String(d.no) : '']);
     var unit = r.h / rows.reduce(function (a, b) { return a + b[2]; }, 0);
     var lw = Math.max(1, r.w * 0.005);
     var labelW = r.w * 0.31, pad = unit * 0.16;
@@ -494,7 +559,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function refreshInfo() {
     var main = [state.d, state.p].filter(Boolean).join(' ・ ');
     $('infoMain').textContent = main || 'QR を読んでください';
-    $('infoSub').textContent = state.n || (main ? '' : '「図面を選ぶ」から選べます');
+    var q0 = insp();
+    $('infoSub').textContent = q0 ? q0.name + ' ' + q0.no + '. ' + q0.item : (main ? '検査：選んでいません' : '「図面を選ぶ」から選べます');
     $('infoProg').textContent = progressText(state.d);
     $('btnCorner').firstChild.nodeValue = isFree() ? '自由' : CORNERS[state.corner][1];
     $('btnSize').firstChild.nodeValue = SIZES[state.size][0];
@@ -579,7 +645,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     return s || 'なし';
   }
   function fileName(t) {
-    return clean(state.d) + '_' + stamp(t).file + '_' + clean(who()) + '.jpg';
+    var q = insp();
+    return clean(state.d) + '_' + (q ? clean(q.code) + '_' : '') + stamp(t).file + '_' + clean(who()) + '.jpg';
   }
 
   // ---------- 写真の中に情報を書き込む（EXIF と XMP） ----------
@@ -707,6 +774,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       ' xmp:CreateDate="' + xmlEsc(m.st.iso) + '" xmp:CreatorTool="' + xmlEsc(SOFTWARE) + '"' +
       (m.j ? ' kc:JobNo="' + xmlEsc(m.j) + '"' : '') + ' kc:JobName="' + xmlEsc(d.name) + '" kc:DrawingNo="' + xmlEsc(d.dwg) + '"' +
       ' kc:Member="' + xmlEsc(m.p) + '" kc:No="' + xmlEsc(d.no) + '" kc:Photographer="' + xmlEsc(d.who) + '"' +
+      (m.q ? ' kc:Inspection="' + xmlEsc(m.q.name) + '" kc:Item="' + xmlEsc(m.q.item) + '" kc:InspCode="' + xmlEsc(m.q.code) + '"' : '') +
       (m.gps ? ' kc:Lat="' + m.gps.lat.toFixed(7) + '" kc:Lon="' + m.gps.lon.toFixed(7) + '" kc:Acc="' + Math.round(m.gps.acc) + '"' +
         ' exif:GPSLatitude="' + xmpDeg(m.gps.lat, 'N', 'S') + '" exif:GPSLongitude="' + xmpDeg(m.gps.lon, 'E', 'W') + '"' : '') + '>' +
       '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">' + xmlEsc(m.title) + '</rdf:li></rdf:Alt></dc:title>' +
@@ -763,12 +831,13 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       blob.arrayBuffer().then(function (buf) {
         var st = stamp(t);
         var g = geoNow();
+        var q = insp();
         var m = {
-          st: st, W: W, H: H, d: d, j: state.j, p: state.p, gps: g,
+          st: st, W: W, H: H, d: d, j: state.j, p: state.p, gps: g, q: q,
           desc: 'DWG=' + asciiPart(state.d) + (state.p ? ';PART=' + asciiPart(state.p) : ''),
           title: [state.d, state.p].filter(Boolean).join(' '),
           comment: '工事名称=' + d.name + '、図面番号=' + d.dwg + '、' + d.no + '枚目' +
-            (state.p ? '、部材=' + state.p : '') + '、撮影日時=' + st.exif + '、撮影者=' + d.who +
+            (state.p ? '、部材=' + state.p : '') + (q ? '、検査項目=' + q.name + '、検査内容=' + q.no + '. ' + q.item : '') + '、撮影日時=' + st.exif + '、撮影者=' + d.who +
             (g ? '、撮影場所=' + g.lat.toFixed(6) + ',' + g.lon.toFixed(6) + '（±' + Math.round(g.acc) + 'm）' : '')
         };
         var bytes = addMeta(new Uint8Array(buf), m);
@@ -1082,6 +1151,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     closePick();
     refreshInfo();
     toast('図面 ' + d + ' にしました');
+    openInsp();   // 図面 → 検査項目 → 検査内容 の順に選ぶ
   }
   function toggleDone(d) {
     var k = dkey(d);
@@ -1265,6 +1335,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   stage.addEventListener('pointercancel', endBoardDrag);
   $('btnSize').addEventListener('click', function () { state.size = (state.size + 1) % SIZES.length; store.set('size', state.size); refreshInfo(); });
   $('btnBoard').addEventListener('click', openPick);
+  $('btnInsp').addEventListener('click', openInsp);
+  $('btnInspClose').addEventListener('click', function () { $('sheetInsp').classList.remove('open'); });
+  $('btnInspNone').addEventListener('click', function () { setInsp(-1, -1); });
   $('btnPickClose').addEventListener('click', closePick);
   $('btnPickAdd').addEventListener('click', addTemp);
   $('pickAdd').addEventListener('keydown', function (e) { if (e.key === 'Enter') addTemp(); });
