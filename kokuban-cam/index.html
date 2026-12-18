@@ -20,13 +20,28 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 /* 左の帯：いまの黒板と、ボタン */
 #side{position:fixed;top:0;bottom:0;left:0;z-index:2;width:calc(var(--side) + var(--sl));
   padding:calc(10px + var(--st)) 10px calc(10px + var(--sb)) calc(10px + var(--sl));
-  display:flex;flex-direction:column;gap:8px;background:var(--bar);overflow:hidden}
-#side .info{font-size:12px;line-height:1.35;color:var(--muted);min-height:0}
+  display:flex;flex-direction:column;gap:8px;background:var(--bar);overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#side > *{flex:none}
+#side .info{font-size:12px;line-height:1.35;color:var(--muted)}
 #side .info b{display:block;color:#fff;font-size:15px;line-height:1.3;word-break:break-all}
 #side .info span{display:block;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #side button{width:100%;font-size:14px;text-align:left;min-height:40px;padding:6px 12px}
 #side button small{display:block;color:var(--muted);font-size:11px;line-height:1.2}
-#side .grow{flex:1;min-height:4px}
+#side .grow{flex:1 1 auto;min-height:4px}
+#side .row2{display:flex;gap:6px}
+#side .row2 button{flex:1;min-width:0;text-align:center;padding:6px 4px}
+/* 高さが足りないとき（Safari の横向きなど）は詰めて出す */
+@media (max-height: 440px){
+  #side{gap:6px;padding-top:calc(6px + var(--st));padding-bottom:calc(6px + var(--sb))}
+  #side .info{font-size:11px;line-height:1.3}
+  #side .info b{font-size:14px}
+  #side .info span,#side .info .prog,#side .info .geo{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #side .row2 button{display:flex;flex-direction:row-reverse;justify-content:center;align-items:baseline;gap:3px}
+  #side .row2 button small{display:inline;font-size:10px;white-space:nowrap}
+  #side .grow{display:none}
+  #side button{min-height:34px;padding:4px 10px;font-size:13px}
+  #side button small{font-size:10px}
+}
 
 /* 真ん中：カメラ */
 #stage{position:fixed;top:0;bottom:0;left:calc(var(--side) + var(--sl));right:var(--sr);background:#000;touch-action:none}
@@ -128,8 +143,10 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   <button id="btnBoard" type="button">図面を選ぶ</button>
   <button id="btnInsp" type="button">検査を選ぶ</button>
   <button id="btnGallery" type="button">撮った写真</button>
-  <button id="btnCorner" type="button">右下<small>位置（指でも動く）</small></button>
-  <button id="btnSize" type="button">中<small>黒板の大きさ</small></button>
+  <div class="row2">
+    <button id="btnCorner" type="button">右下<small>位置</small></button>
+    <button id="btnSize" type="button">中<small>大きさ</small></button>
+  </div>
   <div class="grow"></div>
   <button id="btnSettings" type="button">設定</button>
 </div>
@@ -245,7 +262,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.7';
+  var VERSION = '0.7.1';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
@@ -407,7 +424,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function progressText(d) {
     if (!d) return '';
     var x = findDrawing(d), n = countOf(d);
-    var s = '自分：' + n + (x && x.need ? ' / ' + x.need : '') + ' 枚（次は ' + (n + 1) + '枚目）';
+    var s = '自分 ' + n + (x && x.need ? '/' + x.need : '') + '枚（次 ' + (n + 1) + '枚目）';
     if (isDone(d)) s += '・完了';
     else if (!x) s += '・一覧にない';
     else if (x.temp) s += '・仮';
@@ -591,8 +608,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     }, { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 });
   }
   function showGeo() {
-    var t = { off: '', na: '位置：この端末では使えません', wait: '位置：探しています…', denied: '位置：許可されていません（写真には入りません）' }[geo.state];
-    if (geo.state === 'ok') t = '位置：あり（±' + Math.round(geo.fix.acc) + 'm）';
+    var t = { off: '', na: '位置：使えません', wait: '位置：探しています…', denied: '位置：許可なし（入りません）' }[geo.state];
+    if (geo.state === 'ok') t = '位置：あり ±' + Math.round(geo.fix.acc) + 'm';
     $('infoGeo').textContent = t || '';
     $('infoGeo').className = 'geo' + (geo.state === 'ok' || geo.state === 'off' ? '' : ' warn');
   }
