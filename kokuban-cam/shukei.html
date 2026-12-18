@@ -27,7 +27,7 @@ header .note{margin-left:auto;color:var(--muted);font-size:12px}
 #statusbar{height:28px;line-height:28px;padding:0 16px;background:#fafafa;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 header .folder{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 header .note{flex:none}
-header{flex-wrap:nowrap}
+header{flex-wrap:wrap;row-gap:6px}
 header > *{flex:none}
 header .note{white-space:nowrap}
 @media (max-width:1700px){header .note{display:none}}
@@ -49,14 +49,18 @@ main{flex:1;display:flex;min-height:0}
 .krow.zero{color:var(--muted)}
 .khead{padding:10px 14px 4px;font-size:12px;color:var(--muted);background:#fafafa;border-bottom:1px solid #eee}
 #right{flex:1;display:flex;flex-direction:column;min-width:0}
-#nav{display:flex;flex-wrap:wrap;row-gap:8px;padding:8px 16px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
-.ng{padding:0 18px;border-left:1px solid var(--line)}
-.ng:first-child{padding-left:0;border-left:none}
-.ng .nc{font-size:12px;color:var(--muted);margin-bottom:4px;white-space:nowrap}
-.ng .nc b{color:var(--ink);font-size:13px}
-.ng .nb{display:flex;gap:6px}
-.ng button{white-space:nowrap}
-.ng button.on,.ng button.on:hover{background:var(--accent2);border-color:var(--accent);color:var(--accent);font-weight:700}
+#nav{display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:flex-end;margin-left:auto}
+#nav button{font-size:12px;padding:4px 9px;color:var(--muted);white-space:nowrap}
+#nav button.on,#nav button.on:hover{background:var(--accent2);border-color:var(--accent);color:var(--accent);font-weight:700}
+#nav .nl{font-size:11px;color:var(--muted);margin-left:12px;white-space:nowrap}
+.back{margin-bottom:12px}
+.phead{font-size:19px;font-weight:700;margin:0 0 6px}
+.phead small{font-size:13px;font-weight:400;color:var(--muted);margin-left:12px}
+.ibar{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 16px}
+.ibar button{padding:8px 14px;font-size:15px}
+.ibar button.on,.ibar button.on:hover{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.ibar button .n{font-size:12px;margin-left:8px;opacity:.85}
+.none{color:var(--muted);font-size:13px;padding:0 0 6px}
 #pane{flex:1;overflow:auto;background:var(--panel);padding:14px 16px}
 .sect h3{margin:14px 0 8px;font-size:15px}
 .sect h3 span{color:var(--muted);font-weight:400}
@@ -131,21 +135,17 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
 <header>
   <h1>写真の集計 <small id="ver2" style="font-size:11px;font-weight:400;color:var(--muted)"></small></h1>
-  <button id="btnPick" class="primary" type="button">フォルダを選ぶ</button>
-  <button id="btnFiles" type="button" title="デスクトップなど、フォルダごと選べない場所にある写真を選ぶ">写真を選ぶ</button>
-  <button id="btnLast" type="button" hidden>前回のフォルダを開く</button>
-  <button id="btnReload" type="button" disabled>読み込み直す</button>
+  <button id="btnPlace" type="button" title="黒板カメラの写真を集めておくフォルダを決める">集める場所</button>
+  <button id="btnFiles" class="primary" type="button" title="黒板カメラの写真を選んで、集める場所へ入れる">写真を集める</button>
   <span class="folder" id="folderName"></span>
-  <span class="note">写真はこのパソコンの中だけで読みます。ネットには送りません。（試作 <span id="ver"></span>）</span>
+  <nav id="nav" aria-label="そのほか">
+    <button type="button" data-t="list">一覧表</button><button type="button" data-t="sum">枚数</button><button type="button" data-t="gantt">工程表</button><button type="button" data-t="split">製品ごとに分ける</button>
+    <span class="nl">写真データ修正</span>
+    <button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="reedit">写真再編集</button><button id="btnReload" type="button" disabled title="集める場所のフォルダを、もう一度読む（ほかのアプリで写真を足した・消したとき）">フォルダを読み直す</button>
+  </nav>
+  <span id="ver" hidden></span>
   <input type="file" id="dirInput" webkitdirectory multiple hidden>
 </header>
-
-<nav id="nav" aria-label="やること">
-  <div class="ng"><div class="nc"><b>見る</b></div><div class="nb"><button type="button" data-t="photos">写真</button><button type="button" data-t="list">一覧表</button></div></div>
-  <div class="ng"><div class="nc"><b>数える</b></div><div class="nb"><button type="button" data-t="sum">枚数の集計</button><button type="button" data-t="gantt">実績工程表</button></div></div>
-  <div class="ng"><div class="nc"><b>直す</b>　写真の名前や中の情報が変わります</div><div class="nb"><button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="reedit">写真再編集</button></div></div>
-  <div class="ng"><div class="nc"><b>片付ける</b>　写真が別のフォルダへ動きます</div><div class="nb"><button type="button" data-t="gather">1つに集める</button><button type="button" data-t="split">製品ごとに分ける</button></div></div>
-</nav>
 
 <div class="filters" id="filters" hidden>
   <input id="fSei" type="search" autocomplete="off" aria-label="製品番号で探す" placeholder="製品番号で探す（図面の C6 などでも探せます）">
@@ -165,7 +165,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   <ol>
     <li>iPhone の黒板カメラで撮って「受け箱に保存」</li>
     <li>OneDrive が、パソコンの受け箱フォルダに自動で届ける</li>
-    <li>パソコンの Edge でこのページを開き、「フォルダを選ぶ」で受け箱を選ぶ</li>
+    <li>パソコンの Edge でこのページを開き、「集める場所」で受け箱を選ぶ</li>
   </ol>
   <p>スマホでは、写真を撮るだけで大丈夫です。</p>
 </div>
@@ -185,7 +185,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.18';
+  var VERSION = '0.19';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -268,6 +268,25 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       { d: 'B1CX30Y04A', z: '', need: 3 }, { d: 'B1CX30Y04B', z: '', need: 3 }
     ]
   };
+  // 検査項目と、その中の撮る内容。黒板カメラ（index.html）と同じ物を内蔵している。直すときは、両方を同じ中身にする
+  // [黒板に出す名前, 写真の名前に入っている短い名前, 撮る内容の一覧]
+  var INSPECTIONS = [
+    ['型枠検査', '型枠検査', ['型枠寸法精度', '清掃状況', '剥離剤塗布状況']],
+    ['配筋検査(柱)', '配筋検査', ['主筋の鋼種、径、本数は合っているか', '主筋の位置、突出長は合っているか', '帯筋の鋼種、径、本数は合っているか',
+      '帯筋本数、位置、ピッチは合っているか', 'スプライススリーブの種類、直径、および本数', 'スプライススリーブの位置および主鉄筋の挿入状況']],
+    ['打設前検査(柱)', '打設前検査', ['鉄筋コンクリート付着状況', '製品状態', 'かぶり厚さ確認', 'リンクジョイントの径・位置・本数', '打込金物の種類・数・個数', '打設天端位置']],
+    ['製品検査', '製品検査', ['製品名・製造年月日・製造番号', '製品形状', '打込金物種類・数量・取付状態', 'インサート箇所', '仕上げ種類および程度', 'ひび割れ、欠損',
+      'ピンホール', '主筋位置・突出状況', '継手位置・配筋状態', '注排出口の数、閉塞状況', 'リンクジョイントの径・位置・数量', '清掃状況']]
+  ];
+  // 写真の名前の「配筋検査-3」から、どの検査項目の何番目の内容かを引く（分からなければ null）
+  function inspOf(e) {
+    var m = /^(.+)-(\d+)$/.exec(e.p.insp || '');
+    if (!m) return null;
+    for (var k = 0; k < INSPECTIONS.length; k++) {
+      if (clean(INSPECTIONS[k][1]) === m[1] && INSPECTIONS[k][2][+m[2] - 1]) return { k: k, i: +m[2] - 1 };
+    }
+    return null;
+  }
   var REG = PROJECT.drawings.map(function (x) { return { key: clean(x.d), z: x.z || '' }; });
   var REGMAP = {};
   REG.forEach(function (r) { REGMAP[fold(r.key)] = r; });
@@ -397,11 +416,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
   function showFolders() {
     var t = [];
-    if (S.root) t.push('フォルダ：' + S.root.name);
-    if (S.dest) t.push('移す先：' + S.dest.name);
-    if (S.loose.length) t.push('選んだ写真：' + S.loose.length + ' 枚');
+    if (S.dest) t.push('集める場所：' + S.dest.name);
+    else if (S.root) t.push('フォルダ：' + S.root.name);
+    if (S.loose.length) t.push('まだ集めていない写真：' + S.loose.length + ' 枚');
     $('folderName').textContent = t.join('　');
-    $('btnReload').disabled = !S.root && !S.dest && !S.loose.length;
+    $('btnReload').disabled = !S.root && !S.dest;
   }
   // 許可を確かめ、なければ聞く。聞く画面を出せなかったときは false
   async function perm(h, mode) {
@@ -409,53 +428,34 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     try { return (await h.requestPermission({ mode: mode })) === 'granted'; }
     catch (e) { return false; }
   }
-  async function useRoot(dir) {
-    S.root = dir; S.op = null;
+  // 集める場所：黒板カメラの写真を集めておくフォルダ。集計も、このフォルダの中の写真でする
+  async function usePlace(dir) {
+    S.root = S.dest = S.lastDest = dir; S.op = null;
     showFolders();
-    try { await kvSet('root', dir); } catch (e) { }
+    try { await kvSet('root', dir); await kvSet('dest', dir); } catch (e) { }
     await loadAll();
   }
-  async function useDest(dir) {
-    S.dest = S.lastDest = dir; S.op = null;
-    showFolders();
-    try { await kvSet('dest', dir); } catch (e) { }
-    await loadAll();
-  }
+  async function useRoot(dir) { await usePlace(dir); }
+  async function useDest(dir) { await usePlace(dir); }
   async function pickFolder() {
     if (!FSA) { S.noFsa = true; S.tab = 'photos'; render(); return; }
     try {
-      var dir = await window.showDirectoryPicker({ id: 'kokuban-shukei', mode: 'read' });
-      await useRoot(dir);
-    } catch (e) { if (e && e.name !== 'AbortError') setStatus('フォルダを開けませんでした（' + msg(e) + '）'); }
-  }
-  async function pickDest() {
-    try {
-      var dir = await window.showDirectoryPicker({ id: 'kokuban-dest', mode: 'readwrite' });
-      await useDest(dir);
+      var dir = await window.showDirectoryPicker({ id: 'kokuban-place', mode: 'readwrite', startIn: 'pictures' });
+      await usePlace(dir);
       await quickGather();
-    } catch (e) { if (e && e.name !== 'AbortError') setStatus('移す先を開けませんでした（' + msg(e) + '）'); }
+    } catch (e) { if (e && e.name !== 'AbortError') setStatus('集める場所を開けませんでした（' + msg(e) + '）'); }
   }
+  function pickDest() { return pickFolder(); }
+  // 覚えている集める場所を開く（ブラウザーが許可を聞き直すことがある）
   async function openLast() {
-    var dir = await kvGet('root').catch(function () { return null; });
-    try {
-      if (dir) {
-        if (!(await perm(dir, 'read'))) { setStatus('フォルダを見る許可がありませんでした'); return; }
-        S.root = dir;
-      }
-      if (S.lastDest && !S.dest && (await perm(S.lastDest, 'readwrite'))) S.dest = S.lastDest;
-      showFolders();
-      await loadAll();
-      if (S.lastDest && !S.dest) setStatus('集める先（移す先）は、「1つに集める」か「製品ごとに分ける」の「前回の…を使う」から開いてください');
-    } catch (e) { setStatus('前回のフォルダを開けませんでした（' + msg(e) + '）'); }
-  }
-  async function openLastDest() {
     if (!S.lastDest) return;
-    if (!(await perm(S.lastDest, 'readwrite'))) { setStatus('移す先を書き換える許可がありませんでした'); return; }
-    S.dest = S.lastDest;
-    showFolders();
-    await loadAll();
-    await quickGather();
+    try {
+      if (!(await perm(S.lastDest, 'readwrite'))) { setStatus('「' + S.lastDest.name + '」を使う許可がありませんでした。もう一度押すと、許可を聞く画面が出ます'); return; }
+      await usePlace(S.lastDest);
+      await quickGather();
+    } catch (e) { setStatus('集める場所を開けませんでした（' + msg(e) + '）'); }
   }
+  function openLastDest() { return openLast(); }
 
   // ---------- フォルダを、選ぶ窓を開かずに、ページの上へ落として開く ----------
   function dragHasFiles(e) { return !!e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
@@ -475,7 +475,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     if (!did && !S.loose.some(function (e) { return e.p; })) setStatus('受け取った写真の中に、黒板カメラの写真はありませんでした' + (skip ? '（JPEG でない物・もう選んである物 ' + skip + ' 個は入れていません）' : ''));
   }
   async function pickFiles() {
-    if (!window.showOpenFilePicker) { setStatus('このブラウザでは、写真を選べません。パソコンの Edge か Chrome で開いてください'); return; }
+    if (!window.showOpenFilePicker) { setStatus('このブラウザでは、写真を集められません。パソコンの Edge か Chrome で開いてください'); return; }
+    if (!S.dest) { setStatus('先に「集める場所」を押して、写真を集めておくフォルダを決めてください'); return; }
     try {
       var hs = await window.showOpenFilePicker({ id: 'kokuban-photos', multiple: true, startIn: 'desktop', types: [{ description: '写真（JPEG）', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }] });
       await addLoose(hs);
@@ -531,12 +532,17 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     $('filters').hidden = !live || fixing;
     $('keys').hidden = !live || fixing || counting;
     renderKeys();
-    Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) { b.disabled = !live; b.classList.toggle('on', live && b.getAttribute('data-t') === S.tab); });
+    Array.prototype.forEach.call(document.querySelectorAll('#nav button[data-t]'), function (b) { b.disabled = !live; b.classList.toggle('on', live && b.getAttribute('data-t') === S.tab); });
     freeUrls();
     var pane = $('pane');
     pane.textContent = '';
     if (!S.loaded) { renderStart(pane); return; }
     if (!any || S.loadErr) { renderEmptyFolder(pane); return; }
+    if (S.tab !== 'photos') {
+      var bk = el('button', 'back', '← 写真の集計へ戻る'); bk.type = 'button';
+      bk.addEventListener('click', function () { S.tab = 'photos'; render(); });
+      pane.appendChild(bk);
+    }
     if (S.tab === 'photos') renderPhotos(pane);
     else if (S.tab === 'list') renderList(pane);
     else if (S.tab === 'sum') renderSum(pane);
@@ -548,8 +554,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function folderNames() {
     var t = [];
     if (S.root) t.push('「' + S.root.name + '」');
-    if (S.dest) t.push('移す先「' + S.dest.name + '」');
-    if (S.loose.length) t.push('選んだ写真');
+    if (S.dest && S.dest !== S.root) t.push('移す先「' + S.dest.name + '」');
+    if (S.loose.length) t.push('まだ集めていない写真');
     if (!t.length && S.inputName) t.push('「' + S.inputName + '」');
     return t.join('と');
   }
@@ -564,53 +570,47 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
   function renderEmptyFolder(pane) {
     var d = el('div', 'start');
-    d.appendChild(el('h2', '', S.loadErr ? 'フォルダを読めませんでした' : 'このフォルダには写真がありませんでした'));
-    if (S.loadErr) d.appendChild(el('p', 'warn', folderNames() + ' を読もうとして、止まりました（' + S.loadErr + '）。もう一度「読み込み直す」を押してください。'));
+    d.appendChild(el('h2', '', S.loadErr ? '集める場所を読めませんでした' : 'この場所には、まだ写真がありません'));
+    if (S.loadErr) d.appendChild(el('p', 'warn', folderNames() + ' を読もうとして、止まりました（' + S.loadErr + '）。右上の「フォルダを読み直す」を押してください。'));
     else {
       d.appendChild(el('p', '', folderSummary()));
-      if (S.stat && S.stat.otherNames.length) d.appendChild(el('p', 'msg', '見つかったファイルの例：' + S.stat.otherNames.join('、')));
+      d.appendChild(el('p', '', '「写真を集める」を押して、黒板カメラの写真を選んでください。黒板カメラの写真だけが、この場所へ入ります。'));
     }
-    var box = el('div', 'box');
-    box.appendChild(el('p', '', '確かめること'));
-    var ol = el('ol');
-    ['選んだのが OneDrive の中の受け箱フォルダか（エクスプローラーの左の「OneDrive」の中）。',
-     'エクスプローラーで受け箱を開くと、写真が入っているか。入っていなければ、まだ届いていません（iPhone で「受け箱に保存」したか、OneDrive が同期中でないか）。'].forEach(function (x) { ol.appendChild(el('li', '', x)); });
-    box.appendChild(ol);
-    d.appendChild(box);
-    var b = el('button', 'primary big', '別のフォルダを選ぶ'); b.type = 'button';
-    b.addEventListener('click', pickFolder);
+    var b = el('button', 'primary big', '写真を集める'); b.type = 'button';
+    b.addEventListener('click', pickFiles);
     d.appendChild(b);
+    var b2 = el('button', 'big', '集める場所を変える'); b2.type = 'button'; b2.style.marginLeft = '10px';
+    b2.addEventListener('click', pickFolder);
+    d.appendChild(b2);
     pane.appendChild(d);
   }
   function renderStart(pane) {
     var d = el('div', 'start');
-    d.appendChild(el('h2', '', 'はじめに'));
-    d.appendChild(el('p', '', 'このページは、黒板カメラで撮った写真を、パソコンで数えたり並べたりするためのものです。写真はパソコンの中で読むだけで、どこにもアップロードしません。'));
+    d.appendChild(el('h2', '', '使い方'));
+    d.appendChild(el('p', '', '黒板カメラで撮った検査写真を、製品番号と検査項目ごとに見るページです。写真はこのパソコンの中で読むだけで、どこにも送りません。'));
     var ol = el('ol');
-    ['iPhone の黒板カメラで撮って「受け箱に保存」を押す。写真は OneDrive の受け箱に入ります。',
-     'OneDrive が、受け箱の写真をこのパソコンに自動で届けます（エクスプローラーの OneDrive の中の受け箱フォルダ）。',
-     '上の「フォルダを選ぶ」を押して、OneDrive の中の受け箱フォルダを選びます。選ぶ画面にはフォルダしか出ないので、写真は見えず、空に見えます。それで正しいので、そのまま「フォルダーの選択」を押してください。Edge では窓の中に「モバイルからアップロード」というボタンも出ますが、これは Edge が付けている物で、このページでは使いません。',
-     '窓を開かずに済ませたいときは、エクスプローラーから受け箱フォルダを、このページの上へ引きずって落としてください。同じように開けます。',
-     'デスクトップ・ドキュメント・ダウンロードは、ブラウザーの決まりで、フォルダごとは選べません。そこにある写真は、上の「写真を選ぶ」で写真そのものを選ぶか、写真をこのページの上へ落としてください。黒板カメラの写真だけを、集める先のフォルダへそのまま入れます（集める先は、はじめの1回だけ選びます）。',
-     '「このサイトにファイルの表示を許可しますか」と聞かれたら「許可」を押します。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
+    ['「集める場所」を押して、写真を集めておくフォルダを決めます（はじめの1回だけ）。ドキュメント・デスクトップ・ダウンロードそのものは選べないので、「ピクチャ」などの中にフォルダを作って選びます。',
+     '「写真を集める」を押して、OneDrive から届いた黒板カメラの写真を選びます。黒板カメラの写真だけが、集める場所へコピーされます。',
+     '左の製品番号を押し、検査項目を押すと、その内容ごとの写真が出ます。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
     d.appendChild(ol);
+    d.appendChild(el('p', 'msg', 'Edge では、フォルダを選ぶ窓に「モバイルからアップロード」というボタンが出ます。Edge が付けている物で、このページでは使いません。'));
     if (S.noFsa || !FSA) {
       var bx = el('div', 'box');
       bx.appendChild(el('p', 'warn', 'このブラウザでは、フォルダを直接開けません。パソコンの Microsoft Edge（または Google Chrome）で開いてください。会社の設定で止められている場合もあります。'));
-      bx.appendChild(el('p', '', 'どうしても今のブラウザで見るときは、下のボタンで受け箱フォルダを選んでください。ブラウザが「アップロード」と言いますが、写真はこのパソコンの中で読むだけです。見るだけで、名前の付け直しや移すことはできません。'));
+      bx.appendChild(el('p', '', 'どうしても今のブラウザで見るときは、下のボタンで写真のフォルダを選んでください。ブラウザが「アップロード」と言いますが、写真はこのパソコンの中で読むだけです。見るだけで、集めることや直すことはできません。'));
       var b = el('button', '', '見るだけで読む'); b.type = 'button';
       b.addEventListener('click', function () { $('dirInput').click(); });
       bx.appendChild(b);
       d.appendChild(bx);
-    } else if (S.lastLabel) {
-      var b3 = el('button', 'primary big', '前回のフォルダを開く（' + S.lastLabel + '）'); b3.type = 'button';
+    } else if (S.lastDest) {
+      var b3 = el('button', 'primary big', '集める場所「' + S.lastDest.name + '」を開く'); b3.type = 'button';
       b3.addEventListener('click', openLast);
       d.appendChild(b3);
-      var b4 = el('button', 'big', '別のフォルダを選ぶ'); b4.type = 'button'; b4.style.marginLeft = '10px';
+      var b4 = el('button', 'big', '集める場所を変える'); b4.type = 'button'; b4.style.marginLeft = '10px';
       b4.addEventListener('click', pickFolder);
       d.appendChild(b4);
     } else {
-      var b2 = el('button', 'primary big', 'フォルダを選ぶ'); b2.type = 'button';
+      var b2 = el('button', 'primary big', '集める場所を決める'); b2.type = 'button';
       b2.addEventListener('click', pickFolder);
       d.appendChild(b2);
     }
@@ -627,7 +627,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       if (z) l.appendChild(el('small', '', z));
       r.appendChild(l);
       r.appendChild(el('span', 'n', n + ' 枚'));
-      r.addEventListener('click', function () { S.key = key; render(); });
+      r.addEventListener('click', function () { S.key = key; S.insp = -1; render(); });
       box.appendChild(r);
     };
     row('すべて', list.length, '');
@@ -648,9 +648,84 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function otherList() {
     return [];   // 見る・数える画面には、黒板カメラの写真だけを出す。ほかの写真は「直す」で扱う
   }
+  function byStamp(a, b) { return a.p.stamp < b.p.stamp ? -1 : a.p.stamp > b.p.stamp ? 1 : 0; }
+  function lazyImages(pane) {
+    return new IntersectionObserver(function (items) {
+      items.forEach(function (it) {
+        if (!it.isIntersecting) return;
+        S.io.unobserve(it.target);
+        var e = S.view[+it.target.getAttribute('data-i')];
+        fileOf(e).then(function (f) {
+          var u = URL.createObjectURL(f);
+          S.urls.push(u);
+          var img = new Image();
+          img.alt = e.name; img.src = u;
+          it.target.textContent = '';
+          it.target.appendChild(img);
+        }).catch(function () { it.target.textContent = '読めません'; });
+      });
+    }, { root: pane, rootMargin: '300px' });
+  }
+  function photoCard(e) {
+    var i = S.view.length;
+    S.view.push(e);
+    var c = el('div', 'card'), ph = el('div', 'ph', '読み込み中…');
+    ph.setAttribute('data-i', i);
+    c.appendChild(ph);
+    var cap = el('div', 'cap');
+    cap.appendChild(el('b', '', e.p.date + ' ' + e.p.time));
+    cap.appendChild(document.createElement('br'));
+    cap.appendChild(document.createTextNode('撮影者：' + e.p.who));
+    c.appendChild(cap);
+    c.addEventListener('click', function () { openViewer(i, S.view); });
+    S.io.observe(ph);
+    return c;
+  }
+  // 製品番号を選んだとき：黒板カメラの検査項目を選ぶと、その内容ごとの写真を出す。写真がまだ無い内容も出す
+  function renderProduct(pane, list) {
+    var z = zumenOf(S.key), N = INSPECTIONS.length;
+    var h = el('div', 'phead', S.key);
+    h.appendChild(el('small', '', (z ? '図面 ' + z + '　' : '') + '写真 ' + list.length + ' 枚'));
+    pane.appendChild(h);
+    var by = INSPECTIONS.map(function (g) { return g[2].map(function () { return []; }); }), rest = [];
+    list.forEach(function (e) { var q = inspOf(e); if (q) by[q.k][q.i].push(e); else rest.push(e); });
+    var counts = by.map(function (a) { return a.reduce(function (n, x) { return n + x.length; }, 0); });
+    if (!(S.insp >= 0 && S.insp < N) && !(S.insp === N && rest.length)) {
+      var first = counts.findIndex(Boolean);
+      S.insp = first >= 0 ? first : rest.length ? N : 0;
+    }
+    var bar = el('div', 'ibar');
+    function add(label, n, k) {
+      var b = el('button', S.insp === k ? 'on' : '', label); b.type = 'button';
+      b.appendChild(el('span', 'n', n + ' 枚'));
+      b.addEventListener('click', function () { S.insp = k; render(); });
+      bar.appendChild(b);
+    }
+    INSPECTIONS.forEach(function (g, k) { add(g[0], counts[k], k); });
+    if (rest.length) add('検査項目なし', rest.length, N);
+    pane.appendChild(bar);
+    S.view = [];
+    S.io = lazyImages(pane);
+    var groups = S.insp === N ? [['検査項目を選ばずに撮った写真', rest]]
+      : INSPECTIONS[S.insp][2].map(function (t, i) { return [(i + 1) + '. ' + t, by[S.insp][i]]; });
+    groups.forEach(function (gr) {
+      var sec = el('div', 'sect'), hh = el('h3', '', gr[0] + '　');
+      hh.appendChild(el('span', '', gr[1].length + ' 枚'));
+      sec.appendChild(hh);
+      if (!gr[1].length) sec.appendChild(el('div', 'none', 'まだ写真がありません'));
+      else {
+        var grid = el('div', 'grid');
+        gr[1].sort(byStamp).forEach(function (e) { grid.appendChild(photoCard(e)); });
+        sec.appendChild(grid);
+      }
+      pane.appendChild(sec);
+    });
+  }
   function renderPhotos(pane) {
+    renderOp(pane, 'move');
+    if (S.key && S.key !== '#other') { renderProduct(pane, filtered(false)); return; }
     var list = S.key === '#other' ? [] : filtered(false), others = otherList();
-    pane.appendChild(el('p', 'msg', folderSummary()));
+    pane.appendChild(el('p', 'msg', folderSummary() + '\n左の製品番号を押すと、検査項目ごとの写真が出ます。'));
     if (!list.length && !others.length) {
       var none = !S.entries.some(function (e) { return e.p; });
       pane.appendChild(el('div', 'empty', none ? 'このフォルダに、黒板カメラで撮った写真はありません。\n黒板カメラの写真の名前が変わってしまったときは、「直す」の「名前の付け直し」で戻せます。' : '当てはまる写真がありません'));
@@ -1207,7 +1282,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     bGo.disabled = !okN || !canWrite;
     bGo.addEventListener('click', doFix);
     bar.appendChild(bGo);
-    if (S.fix && !canWrite) bar.appendChild(el('span', 'warn', 'このブラウザ（またはこの開き方）では名前を変えられません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
+    if (S.fix && !canWrite) bar.appendChild(el('span', 'warn', 'このブラウザ（またはこの開き方）では名前を変えられません。Edge か Chrome で「集める場所」から開いてください。'));
     pane.appendChild(bar);
     var t = el('table'), hr = el('tr');
     ['今の名前', '場所', '新しい名前', '状態'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
@@ -1586,30 +1661,33 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     });
     return out;
   }
-  // 選んだ写真のうち黒板カメラの写真を、聞かずにそのまま集める先へ入れる（コピーなので「元に戻す」で戻せる）
-  // 集める先がまだ無い・書きこむ許可がまだ無いときは、押す所を知らせて止まる（入れたら true）
+  // 「写真を集める」で選んだ写真のうち、黒板カメラの写真を、聞かずにそのまま集める場所へ入れる（コピーなので「元に戻す」で戻せる）
+  // 集める場所がまだ無い・書きこむ許可がまだ無いときは、押す所を知らせて止まる（入れたら true）
   async function quickGather() {
     var list = S.loose.filter(function (e) { return e.p; });
     if (!list.length) return false;
-    S.tab = 'gather';
+    S.tab = 'photos';
     var ok = false;
-    try {
-      if (!S.dest && S.lastDest && (await S.lastDest.queryPermission({ mode: 'readwrite' })) === 'granted') { S.dest = S.lastDest; showFolders(); await loadAll(); }
-      ok = !!S.dest && (await S.dest.queryPermission({ mode: 'readwrite' })) === 'granted';
-    } catch (e) { ok = false; }
+    try { ok = !!S.dest && (await S.dest.queryPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { ok = false; }
     if (!ok) {
       render();
-      setStatus('黒板カメラの写真 ' + list.length + ' 枚を受け取りました。' + (S.dest ? '「1つのフォルダに集める」' : S.lastDest ? '「前回の集める先（' + S.lastDest.name + '）を使う」' : '「集める先のフォルダを選ぶ」') + 'を押すと、そこへ入れます');
+      setStatus('写真 ' + list.length + ' 枚を受け取りました。「集める場所」を押して場所を決めると、そこへ入ります');
       return false;
     }
-    S.plan = await planGather(S.loose.filter(function (e) { return e.p; }));
-    if (!S.plan.some(function (it) { return it.state === 'move'; })) { render(); setStatus('選んだ写真は、もう集める先「' + S.dest.name + '」に入っています'); return true; }
+    S.plan = await planGather(list);
+    if (!S.plan.some(function (it) { return it.state === 'move'; })) {
+      S.loose = S.loose.filter(function (e) { return !e.p; });
+      showFolders();
+      await loadAll();
+      setStatus('選んだ写真は、もう集める場所「' + S.dest.name + '」に入っています');
+      return true;
+    }
     await doMove(true);
     return true;
   }
   function renderMove(pane) {
     if (!FSA || !S.entries.some(function (e) { return e.handle; })) {
-      pane.appendChild(el('div', 'empty', 'このブラウザ（またはこの開き方）では使えません。Edge か Chrome で「フォルダを選ぶ」から開いてください。'));
+      pane.appendChild(el('div', 'empty', 'このブラウザ（またはこの開き方）では使えません。Edge か Chrome で「集める場所」から開いてください。'));
       return;
     }
     var W = destWord();
@@ -1625,8 +1703,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     if (isGather()) {
       pane.appendChild(el('p', 'msg', '読み込んだフォルダ（中のフォルダも）から、黒板カメラの写真を探して、集める先のフォルダ1つにそのまま移します。今の対象：' + scopeText() + '\n' +
         '集める先に同じ名前の写真があれば移しません。集める先の中にもう入っている写真には触りません。集めた写真も、枚数に入ります。\n' +
-        '散らばっている写真を集めるときは、「フォルダを選ぶ」で広いフォルダ（例：OneDrive の「画像」）を選んでから使います。名前が「IMG_…」の写真は、先に「名前の付け直し」で名前を直すと集められます。\n' +
-        'デスクトップなど、フォルダごとは選べない場所にある写真は、上の「写真を選ぶ」で写真そのものを選ぶ（またはページの上へ落とす）と、ここで集められます。その分はコピーになり、元の写真は残ります。'));
+        '散らばっている写真を集めるときは、「集める場所」で広いフォルダ（例：OneDrive の「画像」）を選んでから使います。名前が「IMG_…」の写真は、先に「名前の付け直し」で名前を直すと集められます。\n' +
+        'デスクトップなど、フォルダごとは選べない場所にある写真は、上の「写真を集める」で写真そのものを選ぶ（またはページの上へ落とす）と、ここで集められます。その分はコピーになり、元の写真は残ります。'));
     } else {
       pane.appendChild(el('p', 'msg', '今出ている写真（左で選んだ製品と、上の絞り込みに当てはまる写真）を、移す先の中の製品番号のフォルダへ移します。今の対象：' + scopeText() + '\n' +
         'フォルダがなければ作り、もうあればその中へ入れます。前からある写真やファイルには触りません。移した写真も、枚数に入ります。'));
@@ -1689,10 +1767,10 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var scope = scopeText(), G = isGather();
     var nLoose = todo.filter(function (it) { return it.e.top === 'loose'; }).length;
     if (!(quiet === true && nLoose === todo.length) && !window.confirm(todo.length + ' 枚の写真を、' + (G ? '「' + S.dest.name + '」に集めます（移します）。' : '「' + S.dest.name + '」の中の製品番号のフォルダへ移します。') + '\n\n対象：' + scope +
-      (nLoose < todo.length ? '\n\n元の場所からはなくなります。' : '\n\n') + (nLoose ? '「写真を選ぶ」で選んだ ' + nLoose + ' 枚はコピーします。元の写真は元の場所（デスクトップなど）に残ります。' : '') + 'あとで「元に戻す」で戻せます。よろしいですか？')) return;
+      (nLoose < todo.length ? '\n\n元の場所からはなくなります。' : '\n\n') + (nLoose ? '「写真を集める」で選んだ ' + nLoose + ' 枚はコピーします。元の写真は元の場所（デスクトップなど）に残ります。' : '') + 'あとで「元に戻す」で戻せます。よろしいですか？')) return;
     if (!(await askWrite(todo.map(function (it) { return it.e; }).concat([{ top: 'dest' }])))) return;
     var made = {};
-    var op = newOp('move', (G ? '1つのフォルダに集める（集める先：' + S.dest.name + '・' : '製品ごとに分ける（') + '対象：' + scope + '）');
+    var op = newOp('move', G ? '写真を集める（集める場所：' + S.dest.name + '）' : '製品ごとに分ける（対象：' + scope + '）');
     op.madeDirs = [];
     for (var i = 0; i < todo.length; i++) {
       setStatus('移しています… ' + (i + 1) + ' / ' + todo.length);
@@ -1711,7 +1789,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var gone = op.items.filter(function (x) { return x.ok && x.loose; }).map(function (x) { return x.loose; });
     S.loose = S.loose.filter(function (e) { return gone.indexOf(e) < 0; });   // コピーできた分は、行き先の写真として数える
     showFolders();
-    await finishOp(op, G ? '1つのフォルダに集めました' : '製品ごとのフォルダへ移しました');
+    await finishOp(op, G ? '写真を集めました' : '製品ごとのフォルダへ移しました');
   }
 
   // ---------- さっきの結果と、元に戻す ----------
@@ -1875,13 +1953,12 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
 
   // ---------- 準備 ----------
-  $('btnPick').addEventListener('click', pickFolder);
+  $('btnPlace').addEventListener('click', pickFolder);
   $('btnFiles').addEventListener('click', pickFiles);
   if (!window.showOpenFilePicker) $('btnFiles').hidden = true;
   document.addEventListener('dragover', function (e) { if (!dragHasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; document.body.classList.add('dropping'); });
   document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
   document.addEventListener('drop', function (e) { if (!dragHasFiles(e)) return; e.preventDefault(); document.body.classList.remove('dropping'); dropFolder(e); });
-  $('btnLast').addEventListener('click', openLast);
   $('btnReload').addEventListener('click', loadAll);
   $('dirInput').addEventListener('change', function () { loadFromInput(this.files); this.value = ''; });
   ['fDate', 'fWho'].forEach(function (id) { $(id).addEventListener('change', render); });
@@ -1890,8 +1967,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     render();
   });
   $('btnClear').addEventListener('click', function () { $('fSei').value = ''; $('fDate').value = ''; $('fWho').value = ''; S.key = ''; render(); });
-  Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
-    b.addEventListener('click', function () { S.tab = b.getAttribute('data-t'); render(); });
+  Array.prototype.forEach.call(document.querySelectorAll('#nav button[data-t]'), function (b) {
+    b.addEventListener('click', function () { S.tab = S.tab === b.getAttribute('data-t') ? 'photos' : b.getAttribute('data-t'); render(); });
   });
   $('vPrev').addEventListener('click', function () { openViewer(S.vi - 1); });
   $('vNext').addEventListener('click', function () { openViewer(S.vi + 1); });
@@ -1904,15 +1981,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     else if (e.key === 'ArrowRight') openViewer(S.vi + 1);
   });
   if (FSA) {
-    Promise.all([kvGet('root'), kvGet('dest')]).then(function (r) {
-      S.lastDest = r[1] || null;
-      if (r[0] || r[1]) {
-        S.lastLabel = [r[0] && r[0].name, r[1] && '移す先：' + r[1].name].filter(Boolean).join('、');
-        $('btnLast').hidden = false;
-        $('btnLast').textContent = '前回のフォルダを開く（' + S.lastLabel + '）';
-        $('btnLast').classList.add('primary'); $('btnPick').classList.remove('primary');
-        if (!S.loaded) render();
-      }
+    // 前に決めた集める場所を覚えていれば、開く。許可がもう有ればそのまま開き、無ければ、はじめの画面に開くボタンを出す
+    Promise.all([kvGet('root'), kvGet('dest')]).then(async function (r) {
+      S.lastDest = r[1] || r[0] || null;
+      if (!S.lastDest || S.loaded) return;
+      var ok = false;
+      try { ok = (await S.lastDest.queryPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { }
+      if (ok) await usePlace(S.lastDest); else render();
     }).catch(function () { });
   }
   // 試験用：決まった URL で開いたときだけ、試験の道具を出す
