@@ -185,7 +185,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.13';
+  var VERSION = '0.14';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -432,7 +432,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function render() {
     var all = S.entries.length, good = S.entries.filter(function (e) { return e.p; }).length;
     var any = all + (S.extras ? S.extras.length : 0);
-    if (S.loaded) setStatus(any ? '写真 ' + good + ' 枚' + (all - good ? '（製品番号が分からない写真 ' + (all - good) + ' 枚 →「直す」で入れられます）' : '') : '写真が見つかりませんでした');
+    if (S.loaded) setStatus(any ? '黒板カメラの写真 ' + good + ' 枚' + (any - good ? '（ほかの写真 ' + (any - good) + ' 枚は出していません）' : '') : '写真が見つかりませんでした');
     var live = !!(S.loaded && any && !S.loadErr);
     // 「直す」は製品番号のない写真が相手なので、絞り込みと製品の一覧は出さない。「数える」は表そのものが製品の一覧になる
     var fixing = S.tab === 'fix' || S.tab === 'reedit', counting = S.tab === 'sum' || S.tab === 'gantt';
@@ -464,11 +464,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var all = S.entries.length, good = S.entries.filter(function (e) { return e.p; }).length, st = S.stat || {};
     var ex = S.extras || [], heic = ex.filter(function (x) { return x.kind === 'heic'; }).length, img = ex.length - heic;
     var t = [];
-    t.push('製品番号のある写真 ' + good + ' 枚');
-    if (all - good) t.push('製品番号が分からない写真 ' + (all - good) + ' 枚');
-    if (heic) t.push('HEIC の写真 ' + heic + ' 枚（ここでは表示できません）');
-    if (img) t.push('ほかの形の画像 ' + img + ' 枚');
-    if (st.other) t.push('写真ではないファイル ' + st.other + ' 個');
+    t.push('黒板カメラの写真 ' + good + ' 枚');
+    if (all - good + ex.length) t.push('ほかの写真 ' + (all - good + ex.length) + ' 枚（出していません）');
     if (!all && !ex.length && !st.other) t = ['ファイルが1つも見つかりませんでした'];
     return folderNames() + ' の中：' + t.join('、') + (st.dirs ? '（中のフォルダ ' + st.dirs + ' 個も見ました）' : '');
   }
@@ -555,14 +552,16 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   // 写真：同じ図面をまとめて並べる
   // 決まった名前でない写真・HEIC・ほかの画像（製品番号や日付、撮影者では絞れないので、そのときは出さない）
   function otherList() {
-    if (query() || $('fDate').value || $('fWho').value) return [];
-    if (S.key && S.key !== '#other') return [];
-    return S.entries.filter(function (e) { return !e.p; }).concat(S.extras || []);
+    return [];   // 見る・数える画面には、黒板カメラの写真だけを出す。ほかの写真は「直す」で扱う
   }
   function renderPhotos(pane) {
     var list = S.key === '#other' ? [] : filtered(false), others = otherList();
     pane.appendChild(el('p', 'msg', folderSummary()));
-    if (!list.length && !others.length) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    if (!list.length && !others.length) {
+      var none = !S.entries.some(function (e) { return e.p; });
+      pane.appendChild(el('div', 'empty', none ? 'このフォルダに、黒板カメラで撮った写真はありません。\n黒板カメラの写真の名前が変わってしまったときは、「直す」の「名前の付け直し」で戻せます。' : '当てはまる写真がありません'));
+      return;
+    }
     var g = groupBy(list), keys = Object.keys(g).sort(nat.compare);
     S.view = [];
     S.io = new IntersectionObserver(function (items) {
