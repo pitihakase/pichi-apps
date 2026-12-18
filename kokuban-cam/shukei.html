@@ -60,6 +60,20 @@ td.num,th.num{text-align:right}
 tr.click{cursor:pointer}
 tr.click:hover td{background:#f6f6f8}
 .empty{color:var(--muted);padding:40px 10px;text-align:center;line-height:1.8}
+.start{max-width:760px;margin:10px auto;line-height:1.7}
+.start h2{font-size:18px;margin:6px 0 12px}
+.start ol{margin:0 0 14px;padding-left:1.4em}
+.start li{margin:8px 0}
+.start .box{background:#f6f8f6;border:1px solid #d7e6dc;border-radius:10px;padding:12px 16px;margin:12px 0}
+.start .big{font-size:16px;padding:10px 20px}
+#mobile{display:none;position:fixed;inset:0;z-index:50;background:#fff;padding:28px 22px;overflow:auto;line-height:1.7;font-size:16px}
+#mobile.open{display:block}
+body.is-mobile{display:block;height:auto;background:#fff}
+body.is-mobile > :not(#mobile){display:none !important}
+body.is-mobile #mobile{position:static;width:auto;max-width:100%}
+#mobile h2{font-size:20px;margin:0 0 12px}
+#mobile .url{word-break:break-all;background:#f5f5f7;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:15px}
+#mobile ol{padding-left:1.3em}
 .msg{color:var(--muted);margin:0 0 10px;line-height:1.6;white-space:pre-line}
 .ok{color:var(--accent)}
 .warn{color:var(--warn)}
@@ -113,6 +127,20 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   <button id="btnCsvSum" type="button" disabled title="集計を CSV で書き出す（Excel で開けます）">集計の CSV</button></span>
 </div>
 
+<div id="mobile" role="dialog" aria-modal="true">
+  <h2>このページはパソコン用です</h2>
+  <p>「写真の集計」は、パソコンの <b>Edge</b> で開いて使います。スマホからは写真をアップロードしません。</p>
+  <div class="url">https://pitihakase.github.io/pichi-apps/kokuban-cam/shukei.html</div>
+  <p><button id="btnCopyUrl" type="button">アドレスをコピー</button> <span id="copyMsg"></span></p>
+  <p><b>写真の流れ</b></p>
+  <ol>
+    <li>iPhone の黒板カメラで撮って「受け箱に保存」</li>
+    <li>OneDrive が、パソコンの受け箱フォルダに自動で届ける</li>
+    <li>パソコンの Edge でこのページを開き、「フォルダを選ぶ」で受け箱を選ぶ</li>
+  </ol>
+  <p>スマホでは、写真を撮るだけで大丈夫です。</p>
+</div>
+
 <main>
   <div id="keys"></div>
   <div id="right">
@@ -131,7 +159,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.4';
+  var VERSION = '0.5';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
 
@@ -280,7 +308,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     await loadAll();
   }
   async function pickFolder() {
-    if (!FSA) { $('dirInput').click(); return; }
+    if (!FSA) { S.noFsa = true; S.tab = 'photos'; render(); return; }
     try {
       var dir = await window.showDirectoryPicker({ id: 'kokuban-shukei', mode: 'read' });
       await useRoot(dir);
@@ -349,7 +377,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var pane = $('pane');
     pane.textContent = '';
     if (!all) {
-      pane.appendChild(el('div', 'empty', '「フォルダを選ぶ」で、OneDrive の受け箱など、写真が入っているフォルダを選んでください。\n名前が「図面番号_撮影日時_撮影者.jpg」の写真を読みます。'));
+      renderStart(pane);
       return;
     }
     if (S.tab === 'photos') renderPhotos(pane);
@@ -359,6 +387,31 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     else if (S.tab === 'fix') renderFix(pane);
     else if (S.tab === 'reedit') renderReedit(pane);
     else renderMove(pane);
+  }
+  function renderStart(pane) {
+    var d = el('div', 'start');
+    d.appendChild(el('h2', '', 'はじめに'));
+    d.appendChild(el('p', '', 'このページは、黒板カメラで撮った写真を、パソコンで数えたり並べたりするためのものです。写真はパソコンの中で読むだけで、どこにもアップロードしません。'));
+    var ol = el('ol');
+    ['iPhone の黒板カメラで撮って「受け箱に保存」を押す。写真は OneDrive の受け箱に入ります。',
+     'OneDrive が、受け箱の写真をこのパソコンに自動で届けます（エクスプローラーの OneDrive の中の受け箱フォルダ）。',
+     '上の「フォルダを選ぶ」を押して、OneDrive の中の受け箱フォルダを選びます。',
+     '「このサイトにファイルの表示を許可しますか」と聞かれたら「許可」を押します。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
+    d.appendChild(ol);
+    if (S.noFsa || !FSA) {
+      var bx = el('div', 'box');
+      bx.appendChild(el('p', 'warn', 'このブラウザでは、フォルダを直接開けません。パソコンの Microsoft Edge（または Google Chrome）で開いてください。会社の設定で止められている場合もあります。'));
+      bx.appendChild(el('p', '', 'どうしても今のブラウザで見るときは、下のボタンで受け箱フォルダを選んでください。ブラウザが「アップロード」と言いますが、写真はこのパソコンの中で読むだけです。見るだけで、名前の付け直しや移すことはできません。'));
+      var b = el('button', '', '見るだけで読む'); b.type = 'button';
+      b.addEventListener('click', function () { $('dirInput').click(); });
+      bx.appendChild(b);
+      d.appendChild(bx);
+    } else {
+      var b2 = el('button', 'primary big', 'フォルダを選ぶ'); b2.type = 'button';
+      b2.addEventListener('click', pickFolder);
+      d.appendChild(b2);
+    }
+    pane.appendChild(d);
   }
   function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; if (cls === 'empty') x.style.whiteSpace = 'pre-line'; return x; }
   function renderKeys() {
@@ -1387,6 +1440,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     }).catch(function () { });
   }
   // 試験用：決まった URL で開いたときだけ、試験の道具を出す
+  var UA = navigator.userAgent || '';
+  var MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  if (MOBILE) { $('mobile').classList.add('open'); document.body.classList.add('is-mobile'); }
+  $('btnCopyUrl').addEventListener('click', function () {
+    var u = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/shukei.html';
+    (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { $('copyMsg').textContent = 'コピーしました'; }, function () { $('copyMsg').textContent = '長押しでコピーしてください'; });
+  });
   if (location.hash === '#selftest') window.__shukei = { useRoot: useRoot, useDest: useDest, state: S };
   render();
 })();
