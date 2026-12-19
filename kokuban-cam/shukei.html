@@ -191,7 +191,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.26';
+  var VERSION = '0.27';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -455,9 +455,12 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   async function pickFolder() {
     if (!FSA) { S.noFsa = true; S.tab = 'photos'; render(); return; }
     try {
+      // フォルダがまだ無い PC のために、名前をコピーしておく。窓の「新しいフォルダー」→ 貼り付け → Enter で、打ち間違えずに作れる
+      // 窓を開く前に済ませる（窓が開くとページが前面でなくなり、コピーできない）。コピーできなくても、先へ進む
+      try { await navigator.clipboard.writeText(PLACE); } catch (e) { }
       var dir = await window.showDirectoryPicker({ id: 'kokuban-place', mode: 'readwrite', startIn: 'desktop' });
       if (dir.name !== PLACE) {
-        setStatus('選んだのは「' + dir.name + '」でした。集める場所は、デスクトップの「' + PLACE + '」フォルダに決まっています。もう一度押して、そのフォルダを選んでください（無いときは、窓の「新しいフォルダー」で、デスクトップにこの名前で作ります）');
+        setStatus('選んだのは「' + dir.name + '」でした。集める場所は、デスクトップの「' + PLACE + '」フォルダに決まっています。もう一度押して、そのフォルダを選んでください。まだ無いときは、窓の上の「新しいフォルダー」を押し、Ctrl+V（貼り付け）、Enter の順に押すと作れます（名前は、コピーしてあります）');
         return;
       }
       await usePlace(dir);
@@ -616,8 +619,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     d.appendChild(el('h2', '', '使い方'));
     d.appendChild(el('p', '', '黒板カメラで撮った検査写真を、製品番号と検査項目ごとに見るページです。写真はこのパソコンの中で読むだけで、どこにも送りません。'));
     var ol = el('ol');
-    ['写真を集める場所は、デスクトップの「黒板カメラ受け箱」フォルダに決まっています。無いときは、デスクトップにこの名前でフォルダを作ります。',
-     '「はじめの設定」を押して、デスクトップの「黒板カメラ受け箱」を選びます。許可を聞かれたら、「サイトアクセス時は常に許可」（無ければ「許可する」）を押します。',
+    ['写真を集める場所は、デスクトップの「黒板カメラ受け箱」フォルダに決まっています。',
+     '「はじめの設定」を押すと、フォルダを選ぶ窓がデスクトップを開いて出ます。「黒板カメラ受け箱」を 1 回押して選び、「フォルダーの選択」を押します。まだ無いときは、窓の上の「新しいフォルダー」を押し、Ctrl+V（貼り付け）、Enter の順に押すと作れます（名前は、ボタンを押したときに自動でコピーしてあります）。許可を聞かれたら、「サイトアクセス時は常に許可」（無ければ「許可する」）を押します。',
      'もう一度「はじめの設定」を押して、「ピクチャ」を選びます。同じように許可します。設定は、この 2 回で終わりです。',
      'あとは自動です。このページを開いている間、ピクチャの中から黒板カメラの写真だけを探して、「黒板カメラ受け箱」へ移します（開いたときと、30 秒ごと）。「黒板カメラ受け箱」へ直接届いた写真は、そのまま読みます。',
      '左の製品番号を押し、検査項目を押すと、その内容ごとの写真が出ます。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
