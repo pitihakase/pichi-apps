@@ -145,7 +145,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   <button id="btnGather" class="primary" type="button" title="探す場所の中から黒板カメラの写真を探して、集める場所へ集める">写真を集める</button>
   <span class="folder" id="folderName"></span>
   <nav id="nav" aria-label="そのほか">
-    <button type="button" data-t="list">一覧表</button><button type="button" data-t="sum">枚数</button><button type="button" data-t="gantt">工程表</button><button type="button" data-t="split">製品ごとに分ける</button><button id="btnFiles" type="button" title="デスクトップなど、フォルダごとは探せない場所の写真を、選んで集める">写真を選んで集める</button><button id="btnSrc" type="button" title="写真を探すフォルダを選び直す（ピクチャなど）">探す場所を変える</button>
+    <button type="button" data-t="list">一覧表</button><button type="button" data-t="sum">枚数</button><button type="button" data-t="gantt">工程表</button><button type="button" data-t="split">製品ごとに分ける</button><button id="btnFiles" type="button" title="デスクトップなど、フォルダごとは探せない場所の写真を、選んで集める">写真を選んで集める</button><button id="btnSrc" type="button" title="写真を探すフォルダを足す（ドキュメントやデスクトップの中のフォルダなど。いくつでも）">探す場所を足す</button><button id="btnSrcClear" type="button" title="探す場所を全部やめて、選び直す">探す場所を消す</button>
     <span class="nl">写真データ修正</span>
     <button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="reedit">写真再編集</button><button id="btnReload" type="button" disabled title="集める場所のフォルダを、もう一度読む（ほかのアプリで写真を足した・消したとき）">フォルダを読み直す</button>
   </nav>
@@ -191,7 +191,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.24';
+  var VERSION = '0.25';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -210,6 +210,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     fix: null            // 名前の付け直しの結果
   };
   var FSA = !!window.showDirectoryPicker;
+  S.srcs = [];    // 探す場所（いくつでも）。S.src は、その 1 つ目（1 つでもあるかを見るのに使う）
   S.loose = [];   // フォルダごと開けない場所（デスクトップなど）から、写真そのものを選んだ分。親のフォルダは持っていない（dir は null）
   var RE = /^([^_]+)_(?:([^_]+)_)?(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;   // 製品番号_（検査）_日時_撮影者
   var nat = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
@@ -424,7 +425,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var t = [];
     if (S.dest) t.push('集める場所：' + S.dest.name);
     else if (S.root) t.push('フォルダ：' + S.root.name);
-    if (S.src) t.push('探す場所：' + S.src.name + (S.dest ? '（開いている間、自動で集めます）' : ''));
+    if (S.srcs.length) t.push('探す場所：' + S.srcs.map(function (h) { return h.name; }).join('、') + (S.dest ? '（開いている間、自動で集めます）' : ''));
+    $('btnSrcClear').hidden = !S.srcs.length;
     if (S.loose.length) t.push('まだ集めていない写真：' + S.loose.length + ' 枚');
     $('folderName').textContent = t.join('　');
     $('btnReload').disabled = !S.root && !S.dest;
@@ -472,7 +474,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   async function openLast() {
     if (!S.lastDest) return;
     try {
-      if (S.src) await perm(S.src, 'readwrite');   // 探す場所の許可は、その中の集める場所にも効く
+      for (var k = 0; k < S.srcs.length; k++) await perm(S.srcs[k], 'readwrite');   // 探す場所の許可も、ここでまとめて聞く
       if (!(await perm(S.lastDest, 'readwrite'))) { setStatus('「' + S.lastDest.name + '」を使う許可がありませんでした。もう一度押すと、許可を聞く画面が出ます'); return; }
       await usePlace(S.lastDest);
       await quickGather();
@@ -618,6 +620,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     ['写真を集める場所は、デスクトップの「黒板カメラ受け箱」フォルダに決まっています。無いときは、デスクトップにこの名前でフォルダを作ります。',
      '「はじめの設定」を押して、デスクトップの「黒板カメラ受け箱」を選びます。許可を聞かれたら、「サイトアクセス時は常に許可」（無ければ「許可する」）を押します。',
      'もう一度「はじめの設定」を押して、「ピクチャ」を選びます。同じように許可します。設定は、この 2 回で終わりです。',
+     'ドキュメント・デスクトップ・ダウンロードの中のフォルダにも写真が届くときは、右上の「探す場所を足す」で、そのフォルダを選びます（フォルダ 1 つにつき 1 回。いくつでも足せます）。',
      'あとは自動です。このページを開いている間、ピクチャの中から黒板カメラの写真だけを探して、「黒板カメラ受け箱」へ移します（開いたときと、30 秒ごと）。「黒板カメラ受け箱」へ直接届いた写真は、そのまま読みます。',
      '左の製品番号を押し、検査項目を押すと、その内容ごとの写真が出ます。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
     d.appendChild(ol);
@@ -1402,7 +1405,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function topOf(e) { return e.top === 'dest' ? S.dest : S.root; }
   // 書き換える許可を、要るフォルダの分だけ聞く
   async function askWrite(list) {
-    var hs = uniq(list.map(function (e) { return e.top; })).filter(function (t) { return t !== 'loose'; }).map(function (t) { return t === 'dest' ? S.dest : t === 'src' ? S.src : S.root; });   // 選んだ写真は読むだけなので、許可は要らない
+    var hs = uniq(list.map(function (e) { return e.top; })).filter(function (t) { return t !== 'loose'; }).map(function (t) { var m = /^src(\d+)$/.exec(t); return t === 'dest' ? S.dest : m ? S.srcs[+m[1]] : S.root; });   // 選んだ写真は読むだけなので、許可は要らない
     for (var i = 0; i < hs.length; i++) {
       if (!hs[i]) { setStatus('フォルダが選ばれていません'); return false; }
       if (!(await perm(hs[i], 'readwrite'))) { setStatus('「' + hs[i].name + '」を書き換える許可がありませんでした。もう一度押すと、許可を聞く画面が出ます'); return false; }
@@ -1717,14 +1720,33 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     return true;
   }
   // 探す場所を選ぶ：黒板カメラの写真を探すフォルダ（ピクチャなど、広いフォルダ）。ここで見つけた写真を、集める場所へ移す
-  async function useSrc(dir) {
-    if (dir.name === PLACE) { setStatus('それは集める場所です。探す場所には、ピクチャを選んでください'); return; }
-    S.src = dir;
-    try { await kvSet('src', dir); } catch (e) { }
+  async function setSrcs(list) {
+    S.srcs = list; S.src = list[0] || null;
+    try { await kvSet('srcs', list); } catch (e) { }
     showFolders();
+  }
+  // 探す場所を 1 つ足す。ブラウザーは、ドキュメント・デスクトップ・ダウンロードそのものは選ばせないが、その中のフォルダは選べる
+  async function useSrc(dir) {
+    if (dir.name === PLACE) { setStatus('それは集める場所です。探す場所には、ピクチャなど、ほかのフォルダを選んでください'); return; }
+    var keep = [];
+    for (var k = 0; k < S.srcs.length; k++) {
+      var h = S.srcs[k], inOld = null, inNew = null;
+      try { inOld = await h.resolve(dir); } catch (e) { }
+      if (inOld) { setStatus('「' + dir.name + '」は、もう探す場所に入っています（「' + h.name + '」' + (inOld.length ? 'の中' : '') + '）'); return; }
+      try { inNew = await dir.resolve(h); } catch (e) { }
+      if (!inNew) keep.push(h);   // 新しく選んだフォルダの中にある古い探す場所は、外す（二重に探さない）
+    }
+    keep.push(dir);
+    await setSrcs(keep);
     if (S.dest) await gatherNow();
     else if (S.lastDest) await openLast();
-    else setStatus('探す場所を「' + dir.name + '」にしました。「はじめの設定」で、集める場所も決めてください');
+    else setStatus('探す場所に「' + dir.name + '」を足しました。「はじめの設定」で、集める場所も決めてください');
+  }
+  async function clearSrcs() {
+    if (!S.srcs.length) return;
+    if (!window.confirm('探す場所（' + S.srcs.map(function (h) { return h.name; }).join('、') + '）を、全部やめます。写真は動きません。よろしいですか？')) return;
+    await setSrcs([]);
+    setStatus('探す場所を消しました。「はじめの設定」を押して、選び直してください');
   }
   async function pickSrc() {
     if (!FSA) { S.noFsa = true; S.tab = 'photos'; render(); return; }
@@ -1737,22 +1759,28 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   async function gatherAuto(silent) {
     function say(t) { if (!silent) setStatus(t); }
     if (!S.dest) { say('先に「はじめの設定」を押して、集める場所を決めてください'); return false; }
-    if (!S.src) { say('先に「はじめの設定」を押して、ピクチャを選んでください'); return false; }
+    if (!S.srcs.length) { say('先に「はじめの設定」を押して、ピクチャを選んでください'); return false; }
     try {
-      if (!silent) {
-        if (!(await perm(S.src, 'readwrite'))) { say('「' + S.src.name + '」の写真を動かす許可がありませんでした。もう一度「写真を集める」を押すと、許可を聞く画面が出ます'); return false; }
-        if (!(await perm(S.dest, 'readwrite'))) { say('「' + S.dest.name + '」へ入れる許可がありませんでした。もう一度「写真を集める」を押すと、許可を聞く画面が出ます'); return false; }
+      if (!silent && !(await perm(S.dest, 'readwrite'))) { say('「' + S.dest.name + '」へ入れる許可がありませんでした。もう一度「写真を集める」を押すと、許可を聞く画面が出ます'); return false; }
+      var out = [], names = [], skipped = [], dirs = 0;
+      for (var k = 0; k < S.srcs.length; k++) {
+        var h = S.srcs[k];
+        try {
+          if (!(silent ? await hasRW(h) : await perm(h, 'readwrite'))) { skipped.push(h.name); continue; }
+          var rel = await h.resolve(S.dest);   // 集める場所が探す場所の中にあれば、そこは探さない（[] なら同じフォルダ）
+          if (rel && rel.length === 0) continue;
+          say('「' + h.name + '」の中を探しています…');
+          var stat = { dirs: 0, other: 0, otherNames: [] };
+          await scanDir(h, [], { label: h.name, top: 'src' + k, skip: rel && rel.length ? rel.join('/') : null, inDest: false, extra: [], stat: stat }, out);
+          names.push(h.name); dirs += stat.dirs + 1;
+        } catch (e) { skipped.push(h.name); }   // フォルダが消された・名前が変わったとき
       }
-      var rel = await S.src.resolve(S.dest);   // 集める場所が探す場所の中にあれば、そこは探さない（[] なら同じフォルダ）
-      if (rel && rel.length === 0) { say('探す場所と集める場所が同じフォルダです。「探す場所を変える」で、ピクチャなどを選んでください'); return false; }
-      say('「' + S.src.name + '」の中を探しています…');
-      var out = [], stat = { dirs: 0, other: 0, otherNames: [] };
-      await scanDir(S.src, [], { label: S.src.name, top: 'src', skip: rel && rel.length ? rel.join('/') : null, inDest: false, extra: [], stat: stat }, out);
       var list = out.filter(function (e) { return e.p; });
-      var where = '「' + S.src.name + '」の中（フォルダ ' + (stat.dirs + 1) + ' 個）';
-      if (!list.length) { say(where + 'を探しました。集める黒板カメラの写真は、ありませんでした'); return false; }
+      var where = '探す場所 ' + names.length + ' か所（' + names.join('、') + '。フォルダ ' + dirs + ' 個）';
+      var warn = skipped.length ? '。「' + skipped.join('」「') + '」は、許可が無いか開けなかったので、探していません' : '';
+      if (!list.length) { say(where + 'を探しました。集める黒板カメラの写真は、ありませんでした' + warn); return false; }
       var plan = await planGather(list);
-      if (!plan.some(function (it) { return it.state === 'move'; })) { say(where + 'で ' + list.length + ' 枚見つけましたが、同じ名前の写真がもう集める場所にあるので、動かしていません'); return false; }
+      if (!plan.some(function (it) { return it.state === 'move'; })) { say(where + 'で ' + list.length + ' 枚見つけましたが、同じ名前の写真がもう集める場所にあるので、動かしていません' + warn); return false; }
       if (!silent) S.tab = 'photos';
       S.plan = plan;
       await doMove(true);
@@ -1770,7 +1798,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.busy = true;
     try {
       if (!(await hasRW(S.dest))) return;
-      var moved = S.src && (await hasRW(S.src)) ? await gatherAuto(true) : false;
+      var moved = S.srcs.length ? await gatherAuto(true) : false;
       if (!moved) {
         var out = [], stat = { dirs: 0, other: 0, otherNames: [] };
         await scanDir(S.dest, [], { label: S.dest.name, top: 'root', skip: null, inDest: true, extra: [], stat: stat }, out);
@@ -2056,6 +2084,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   $('btnPlace').addEventListener('click', setupNext);
   $('btnFiles').addEventListener('click', pickFiles);
   $('btnSrc').addEventListener('click', pickSrc);
+  $('btnSrcClear').addEventListener('click', clearSrcs);
   $('btnGather').addEventListener('click', gatherNow);
   setInterval(autoCycle, 30000);
   window.addEventListener('focus', autoCycle);
@@ -2086,7 +2115,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   });
   if (FSA) {
     // 前に決めた集める場所を覚えていれば、開く。許可がもう有ればそのまま開き、無ければ、はじめの画面に開くボタンを出す
-    kvGet('src').then(function (h) { if (h && !S.src) S.src = h; showFolders(); }).catch(function () { showFolders(); });
+    // 探す場所を思い出す。前の版は 1 つだけ（'src'）覚えていたので、それも読む
+    Promise.all([kvGet('srcs').catch(function () { return null; }), kvGet('src').catch(function () { return null; })]).then(function (r) {
+      if (!S.srcs.length) { var l = (r[0] && r[0].length) ? r[0] : (r[1] ? [r[1]] : []); S.srcs = l; S.src = l[0] || null; }
+      showFolders();
+    }).catch(function () { showFolders(); });
     Promise.all([kvGet('root'), kvGet('dest')]).then(async function (r) {
       S.lastDest = r[1] || r[0] || null;
       if (S.lastDest && S.lastDest.name !== PLACE) S.lastDest = null;   // 前の版で選んだ、ほかの名前のフォルダは使わない
