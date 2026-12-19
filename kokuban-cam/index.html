@@ -55,6 +55,11 @@ button.primary:active{background:var(--blue-d)}
   #side button{min-height:34px;padding:4px 10px;font-size:13px}
   #side button small{font-size:10px}
 }
+/* もっと低いとき（Android の Chrome を横にして、上と下のバーが出ているとき。高さ 282 で「設定」の下が切れた） */
+@media (max-height: 300px){
+  #side{gap:5px;padding-top:calc(3px + var(--st));padding-bottom:calc(4px + var(--sb))}
+  #side .info{padding-bottom:4px}
+}
 
 /* 真ん中：カメラ */
 #stage{position:fixed;top:0;bottom:0;left:calc(var(--side) + var(--sl));right:var(--sr);background:#000;touch-action:none}
@@ -287,7 +292,7 @@ button.primary:active{background:var(--blue-d)}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8.11';
+  var VERSION = '0.8.12';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   // iPhone・iPad かどうか。写真の残し方が違う。
   // iPhone 以外（Android）：確認画面の「スマホに保存」で、スマホの「ダウンロード」フォルダにファイルで残す。これが本番の記録。
@@ -566,6 +571,7 @@ button.primary:active{background:var(--blue-d)}
       saveJSON('items', rec.items);
       store.set('itemsInit', '1');
       refreshInfo();
+      if ($('sheetPick').classList.contains('open')) renderPick();   // 数え終わる前に出した一覧の「0/27件」を直す
     }).catch(function () { });   // 控えを読めなければ、次に開いたときにもう一度
   }
 
