@@ -66,6 +66,9 @@ main{flex:1;display:flex;min-height:0}
 .igroup h3 span{color:var(--muted);font-weight:400;white-space:nowrap}
 .igroup .cards{display:flex;flex-wrap:wrap;gap:10px}
 .igroup .card{width:230px}
+.igroup.multi h3 span{color:#b45309;font-weight:700}
+.card .away{margin-top:6px;font-size:12px;padding:3px 10px}
+.dupnote{margin:0 0 14px;padding:8px 12px;border:1px solid #f0c27a;background:#fff8ec;border-radius:8px;font-size:13px}
 .igroup .nophoto{width:230px;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:#fafafa}
 #pane{flex:1;overflow:auto;background:var(--panel);padding:14px 16px}
 .sect h3{margin:14px 0 8px;font-size:15px}
@@ -191,7 +194,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.27';
+  var VERSION = '0.28';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -211,6 +214,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   };
   var FSA = !!window.showDirectoryPicker;
   S.srcs = [];    // 探す場所。ピクチャの 1 つだけ（博士の決め）。入れ物は配列のまま。S.src は、その 1 つ目
+  // 使わない写真をしまう先。集める場所の中に作る。ここにしまった写真は、読まない・数えない（消しはしない）
+  var UNUSED = '不使用写真';
   S.loose = [];   // フォルダごと開けない場所（デスクトップなど）から、写真そのものを選んだ分。親のフォルダは持っていない（dir は null）
   var RE = /^([^_]+)_(?:([^_]+)_)?(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;   // 製品番号_（検査）_日時_撮影者
   var nat = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
@@ -323,10 +328,16 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   // top: どちらのフォルダから読んだか（'root' 受け箱 / 'dest' 移す先）
   // destDepth: 移す先の中での深さ（0 = 移す先のすぐ下、1 以上 = 図面などのフォルダの中）。移す先の外なら undefined
   // skip: 読まない中のフォルダ（もう一方の選んだフォルダが中にあるとき、二重に数えないため）
+  async function countPhotos(dir) {
+    var n = 0;
+    for await (var pair of dir.entries()) if (pair[1].kind === 'file' && /\.jpe?g$/i.test(pair[0])) n++;
+    return n;
+  }
   async function scanDir(dir, rel, o, out) {
     for await (var pair of dir.entries()) {
       var name = pair[0], h = pair[1];
       if (h.kind === 'directory') {
+        if (o.inDest && rel.length === 0 && name === UNUSED) { o.stat.unused = await countPhotos(h); continue; }   // しまった写真は、読まない・数えない
         var r = rel.concat([name]);
         if (r.join('/') !== o.skip) { o.stat.dirs++; await scanDir(h, r, o, out); }
         continue;
@@ -593,6 +604,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var t = [];
     t.push('黒板カメラの写真 ' + good + ' 枚');
     if (all - good + ex.length) t.push('ほかの写真 ' + (all - good + ex.length) + ' 枚（出していません）');
+    if (st.unused) t.push('「' + UNUSED + '」フォルダにしまった写真 ' + st.unused + ' 枚（数に入れていません）');
     if (!all && !ex.length && !st.other) t = ['ファイルが1つも見つかりませんでした'];
     return folderNames() + ' の中：' + t.join('、') + (st.dirs ? '（中のフォルダ ' + st.dirs + ' 個も見ました）' : '');
   }
@@ -698,7 +710,23 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       });
     }, { root: pane, rootMargin: '300px' });
   }
-  function photoCard(e) {
+  // 使わない写真を、集める場所の中の「不使用写真」フォルダへしまう（博士の指示。消さない。「元に戻す」で戻せる）
+  async function putAway(e) {
+    if (S.busy || !S.dest || !e.handle || !e.dir) return;
+    S.busy = true;
+    try {
+      if (!(await askWrite([e, { top: 'dest' }]))) return;
+      var d = await S.dest.getDirectoryHandle(UNUSED, { create: true });
+      var op = newOp('move', '使わない写真をしまう（「' + UNUSED + '」フォルダへ）');
+      op.madeDirs = [UNUSED];   // 元に戻して空になったら、フォルダも消す（空でなければ消えない）
+      var rec = { fromDir: e.dir, fromName: e.name, fromLoc: e.loc, toName: e.name, toLoc: S.dest.name + '/' + UNUSED, top: e.top, toDir: d };
+      try { await moveFile(e, d, e.name); rec.ok = true; } catch (er) { rec.err = msg(er); }
+      op.items.push(rec);
+      await finishOp(op, '「' + UNUSED + '」フォルダへしまいました');
+    } catch (er) { setStatus('しまえませんでした（' + msg(er) + '）'); }
+    finally { S.busy = false; }
+  }
+  function photoCard(e, canAway) {
     var i = S.view.length;
     S.view.push(e);
     var c = el('div', 'card'), ph = el('div', 'ph', '読み込み中…');
@@ -708,6 +736,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     cap.appendChild(el('b', '', e.p.date + ' ' + e.p.time));
     cap.appendChild(document.createElement('br'));
     cap.appendChild(document.createTextNode('撮影者：' + e.p.who));
+    if (canAway) {
+      cap.appendChild(document.createElement('br'));
+      var b = el('button', 'away', '使わない'); b.type = 'button';
+      b.title = 'この写真を「' + UNUSED + '」フォルダへしまう（消しません。あとで戻せます）';
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); putAway(e); });
+      cap.appendChild(b);
+    }
     c.appendChild(cap);
     c.addEventListener('click', function () { openViewer(i, S.view); });
     S.io.observe(ph);
@@ -740,17 +775,21 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.io = lazyImages(pane);
     var groups = S.insp === N ? [['検査項目を選ばずに撮った写真', rest]]
       : INSPECTIONS[S.insp][2].map(function (t, i) { return [(i + 1) + '. ' + t, by[S.insp][i]]; });
+    // 同じ内容に写真が 2 枚以上あるときは、使う 1 枚を人が選ぶ。使わない写真は「使わない」でしまう（アプリは選ばない）
+    var canPut = FSA && !!S.dest && S.insp !== N;
+    if (canPut && groups.some(function (gr) { return gr[1].length > 1; })) pane.appendChild(el('div', 'dupnote', '同じ内容に、写真が 2 枚以上あります。使う写真を残して、使わない写真の「使わない」を押してください。押した写真は「' + UNUSED + '」フォルダへしまいます（消しません）。'));
     // 内容ごとのかたまりを、横に並べる（画面の幅で折り返す）。写真がまだ無い内容は、同じ大きさの空の枠を置く
     var row = el('div', 'irow');
     groups.forEach(function (gr) {
       var n = Math.max(1, gr[1].length);
-      var box = el('div', 'igroup'), hh = el('h3', '', gr[0]);
+      var multi = canPut && gr[1].length > 1;
+      var box = el('div', 'igroup' + (multi ? ' multi' : '')), hh = el('h3', '', gr[0]);
       box.style.width = (n * 230 + (n - 1) * 10) + 'px';
       hh.appendChild(el('span', '', gr[1].length + ' 枚'));
       box.appendChild(hh);
       var cards = el('div', 'cards');
       if (!gr[1].length) cards.appendChild(el('div', 'nophoto', 'まだ写真がありません'));
-      else gr[1].sort(byStamp).forEach(function (e) { cards.appendChild(photoCard(e)); });
+      else gr[1].sort(byStamp).forEach(function (e) { cards.appendChild(photoCard(e, multi && !!e.handle && !!e.dir)); });
       box.appendChild(cards);
       row.appendChild(box);
     });
@@ -1687,6 +1726,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   async function planGather(list) {
     var names = {}, planned = {}, out = [];
     for await (var pair of S.dest.entries()) if (pair[1].kind === 'file') names[fold(pair[0])] = 1;
+    try { var u = await S.dest.getDirectoryHandle(UNUSED); for await (var pr of u.entries()) if (pr[1].kind === 'file') names[fold(pr[0])] = 1; } catch (e) { }   // しまってある写真は、集め直さない
     list.forEach(function (e) {
       var it = { e: e, dir: S.dest, folder: '', state: '' }, k = fold(e.name);
       if (names[k]) it.state = 'exists';
