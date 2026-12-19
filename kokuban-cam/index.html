@@ -266,8 +266,13 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8.5';
+  var VERSION = '0.8.6';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
+  // iPhone・iPad かどうか。写真の残し方が違う。
+  // iPhone 以外（Android）：確認画面の「スマホに保存」で、スマホの「ダウンロード」フォルダにファイルで残す。これが本番の記録。
+  //   OneDrive アプリが「ダウンロード」をバックアップする設定なら、そのまま PC の「ピクチャ」の中の「Camera Roll」に届き、写真の集計が集める。
+  // iPhone：前のまま、「受け箱に保存」（共有）で OneDrive に渡す。iPhone でダウンロードが OneDrive に送られるかは確かめていない。
+  var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var XMP_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif';
   var CORNERS = [['br', '右下'], ['bl', '左下'], ['tr', '右上'], ['tl', '左上']];
@@ -998,7 +1003,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     if (!f) return;
     var data = { files: [f] };
     if (!navigator.share || !navigator.canShare || !navigator.canShare(data)) {
-      toast('このブラウザは写真の共有に対応していません。下の「ダウンロード」で試してください。');
+      toast(IOS ? 'このブラウザは写真の共有に対応していません。下の「ダウンロード」で試してください。' : 'このブラウザは写真の共有に対応していません。上の「スマホに保存」を使ってください。');
       return;
     }
     navigator.share(data).then(function () {
@@ -1015,16 +1020,43 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     });
   }
 
+  // iPhone 以外：「スマホに保存」。スマホの「ダウンロード」フォルダへ入れ、保存済みにして、次の撮影に戻る。
+  // iPhone：共有できないときの予備。入れるか聞かれて、やめることもできるので、保存済みにはしない（前と同じ）。
   function downloadLast() {
     var L = state.last;
     if (!L) return;
-    var a = document.createElement('a');
-    a.href = L.url; a.download = L.name;
-    document.body.appendChild(a); a.click(); a.remove();
+    saveToPhone(L.file, L.name);
+    if (IOS || L.saved) return;
+    closeReview();
+    L.saved = true;
+    if (L.idP) L.idP.then(function (id) { if (id) markSaved(id); });
+    addCount(L.d);
+    refreshInfo();
+    toast('スマホの「ダウンロード」に保存しました（' + L.d + '　' + progressText(L.d) + '）');
+  }
+  function downloadCopy() {
+    var r = gal.cur;
+    if (!r) return;
+    saveToPhone(r.file, r.name);
+    var first = r.status !== 'saved';
+    markSaved(r.id).then(function () {
+      if (first) { addCount(r.d); refreshInfo(); }
+      closeViewer();
+      renderGallery();
+      toast('スマホの「ダウンロード」に保存しました');
+    }).catch(function (e) { toast('保存済みの印を付けられませんでした（' + msgOf(e) + '）'); });
   }
 
   // ---------- 撮った写真を見返す ----------
   function msgOf(e) { return (e && (e.message || e.name)) || 'エラー'; }
+  // 写真をスマホの中のファイルにする（a.download）。Android の Chrome では、何も聞かれずに「ダウンロード」フォルダへ、付けた名前のまま入る。
+  function saveToPhone(blob, name) {
+    var u = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = u; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
   var gal = { filter: 'cur', urls: [], items: [], cur: null };
   function freeUrls() { gal.urls.forEach(function (u) { URL.revokeObjectURL(u); }); gal.urls = []; }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -1094,8 +1126,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     $('viewImg').src = gal.viewUrl;
     $('viewName').textContent = r.name;
     $('viewInfo').textContent = r.d + ' ' + r.no + '枚目・' + shortTime(r.time) + '・' + r.who + '・' +
-      (r.status === 'saved' ? '受け箱に保存済み' : '未保存') + '・' + ((r.size || 0) / 1048576).toFixed(1) + 'MB' + geoText(r.geo);
-    $('btnViewShare').textContent = r.status === 'saved' ? 'もう一度、受け箱に保存' : '受け箱に保存';
+      (r.status === 'saved' ? (IOS ? '受け箱に保存済み' : '保存済み') : '未保存') + '・' + ((r.size || 0) / 1048576).toFixed(1) + 'MB' + geoText(r.geo);
+    $('btnViewShare').textContent = IOS ? (r.status === 'saved' ? 'もう一度、受け箱に保存' : '受け箱に保存') : (r.status === 'saved' ? 'もう一度、スマホに保存' : 'スマホに保存');
     $('viewer').classList.add('open');
   }
   function closeViewer() {
@@ -1126,8 +1158,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var r = gal.cur;
     if (!r) return;
     var msg = r.status === 'saved'
-      ? 'この写真の控えを消しますか？（受け箱に保存した写真は OneDrive に残ります）'
-      : 'この写真はまだ受け箱に保存していません。消すと、どこにも残りません。本当に消しますか？';
+      ? (IOS ? 'この写真の控えを消しますか？（受け箱に保存した写真は OneDrive に残ります）' : 'この写真の控えを消しますか？（スマホに保存した写真は、スマホの「ダウンロード」に残ります）')
+      : (IOS ? 'この写真はまだ受け箱に保存していません。消すと、どこにも残りません。本当に消しますか？' : 'この写真はまだスマホに保存していません。消すと、どこにも残りません。本当に消しますか？');
     if (!window.confirm(msg)) return;
     deleteCopy(r.id).then(function () { closeViewer(); renderGallery(); toast('控えを消しました'); })
       .catch(function (e) { toast('消せませんでした（' + msgOf(e) + '）'); });
@@ -1432,9 +1464,18 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   Array.prototype.forEach.call(document.querySelectorAll('#galSeg button'), function (b) {
     b.addEventListener('click', function () { setGalFilter(b.getAttribute('data-g')); });
   });
-  $('btnViewShare').addEventListener('click', shareCopy);
+  $('btnViewShare').addEventListener('click', IOS ? shareCopy : downloadCopy);
   $('btnViewDelete').addEventListener('click', deleteCurrentCopy);
   $('btnViewClose').addEventListener('click', closeViewer);
+  if (!IOS) { // iPhone 以外：確認画面のいちばん上を「スマホに保存」にし、共有は下に小さく置く
+    (function () {
+      var bd = $('btnDownload'), bs = $('btnShare'), box = bs.parentNode;
+      bd.className = 'primary'; bd.textContent = 'スマホに保存';
+      bs.className = 'sub'; bs.textContent = '共有でほかのアプリに渡すときは、こちら';
+      box.insertBefore(bd, bs);
+      box.appendChild(bs);
+    })();
+  }
   $('btnShare').addEventListener('click', shareLast);
   $('btnDownload').addEventListener('click', downloadLast);
 
