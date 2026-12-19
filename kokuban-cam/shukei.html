@@ -194,7 +194,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.29';
+  var VERSION = '0.30';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -222,9 +222,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
   // ---------- カメラに登録した製品の一覧（このページに内蔵） ----------
   // 黒板カメラ（index.html）にも、同じ一覧を内蔵している。直すときは、両方を同じ中身にする
-  // 製品は、PC製造管理システムの製品一覧（全 240 件）のうち、1 ページ目の 100 件。博士が撮った画面の写真から読み取った本物の番号
-  // 2 ページ目・3 ページ目の 140 件は、まだ入っていない（番号が手に入っていない。作って足さない）
-  // B1C… の図面（z）は、写真に写っていなかったので空にしてある
+  // 製品は、PC製造管理システムの製品一覧（全 240 件）のうち、工事の製品 123 件の全部。番号と図面は、一覧の画面の文字をそのまま写した物
+  // 残りの 117 件は、物件が「デモ①」「デモ②」のお試し用のデータなので、入れていない
   var PROJECT = {
     name: 'サイトPC',
     drawings: [
@@ -252,32 +251,44 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       { d: '20CX29Y03A', z: 'C3', need: 3 }, { d: '20CX29Y04A', z: 'C3', need: 3 },
       { d: '20CX29Y05A', z: 'C6', need: 3 }, { d: '20CX29Y06A', z: 'C6', need: 3 },
       { d: '20CX31Y05A', z: 'C5', need: 3 }, { d: '20CX31Y06A', z: 'C3', need: 3 },
-      { d: 'B1CX28Y00A', z: '', need: 3 }, { d: 'B1CX28Y00B', z: '', need: 3 },
-      { d: 'B1CX28Y00C', z: '', need: 3 }, { d: 'B1CX28Y01A', z: '', need: 3 },
-      { d: 'B1CX28Y01B', z: '', need: 3 }, { d: 'B1CX28Y01C', z: '', need: 3 },
-      { d: 'B1CX28Y02A', z: '', need: 3 }, { d: 'B1CX28Y02B', z: '', need: 3 },
-      { d: 'B1CX28Y02C', z: '', need: 3 }, { d: 'B1CX28Y03A', z: '', need: 3 },
-      { d: 'B1CX28Y03B', z: '', need: 3 }, { d: 'B1CX28Y03C', z: '', need: 3 },
-      { d: 'B1CX28Y04A', z: '', need: 3 }, { d: 'B1CX28Y04B', z: '', need: 3 },
-      { d: 'B1CX28Y04C', z: '', need: 3 }, { d: 'B1CX28Y05A', z: '', need: 3 },
-      { d: 'B1CX28Y05B', z: '', need: 3 }, { d: 'B1CX28Y05C', z: '', need: 3 },
-      { d: 'B1CX28Y06A', z: '', need: 3 }, { d: 'B1CX28Y06B', z: '', need: 3 },
-      { d: 'B1CX28Y06C', z: '', need: 3 }, { d: 'B1CX29Y00A', z: '', need: 3 },
-      { d: 'B1CX29Y00B', z: '', need: 3 }, { d: 'B1CX29Y00C', z: '', need: 3 },
-      { d: 'B1CX29Y01A', z: '', need: 3 }, { d: 'B1CX29Y01B', z: '', need: 3 },
-      { d: 'B1CX29Y01C', z: '', need: 3 }, { d: 'B1CX29Y02A', z: '', need: 3 },
-      { d: 'B1CX29Y02B', z: '', need: 3 }, { d: 'B1CX29Y02C', z: '', need: 3 },
-      { d: 'B1CX29Y03A', z: '', need: 3 }, { d: 'B1CX29Y03B', z: '', need: 3 },
-      { d: 'B1CX29Y03C', z: '', need: 3 }, { d: 'B1CX29Y04A', z: '', need: 3 },
-      { d: 'B1CX29Y04B', z: '', need: 3 }, { d: 'B1CX29Y04C', z: '', need: 3 },
-      { d: 'B1CX29Y05A', z: '', need: 3 }, { d: 'B1CX29Y05B', z: '', need: 3 },
-      { d: 'B1CX29Y05C', z: '', need: 3 }, { d: 'B1CX29Y06A', z: '', need: 3 },
-      { d: 'B1CX29Y06B', z: '', need: 3 }, { d: 'B1CX29Y06C', z: '', need: 3 },
-      { d: 'B1CX30Y00A', z: '', need: 3 }, { d: 'B1CX30Y00B', z: '', need: 3 },
-      { d: 'B1CX30Y01A', z: '', need: 3 }, { d: 'B1CX30Y01B', z: '', need: 3 },
-      { d: 'B1CX30Y02A', z: '', need: 3 }, { d: 'B1CX30Y02B', z: '', need: 3 },
-      { d: 'B1CX30Y03A', z: '', need: 3 }, { d: 'B1CX30Y03B', z: '', need: 3 },
-      { d: 'B1CX30Y04A', z: '', need: 3 }, { d: 'B1CX30Y04B', z: '', need: 3 }
+      { d: 'B1CX28Y00A', z: 'C7Y', need: 3 }, { d: 'B1CX28Y00B', z: 'C7Y', need: 3 },
+      { d: 'B1CX28Y00C', z: 'C7Y', need: 3 }, { d: 'B1CX28Y01A', z: 'C6', need: 3 },
+      { d: 'B1CX28Y01B', z: 'C6', need: 3 }, { d: 'B1CX28Y01C', z: 'C6', need: 3 },
+      { d: 'B1CX28Y02A', z: 'C6', need: 3 }, { d: 'B1CX28Y02B', z: 'C6', need: 3 },
+      { d: 'B1CX28Y02C', z: 'C6', need: 3 }, { d: 'B1CX28Y03A', z: 'C6', need: 3 },
+      { d: 'B1CX28Y03B', z: 'C6', need: 3 }, { d: 'B1CX28Y03C', z: 'C6', need: 3 },
+      { d: 'B1CX28Y04A', z: 'C6', need: 3 }, { d: 'B1CX28Y04B', z: 'C6', need: 3 },
+      { d: 'B1CX28Y04C', z: 'C6', need: 3 }, { d: 'B1CX28Y05A', z: 'C6', need: 3 },
+      { d: 'B1CX28Y05B', z: 'C6', need: 3 }, { d: 'B1CX28Y05C', z: 'C6', need: 3 },
+      { d: 'B1CX28Y06A', z: 'C6', need: 3 }, { d: 'B1CX28Y06B', z: 'C6', need: 3 },
+      { d: 'B1CX28Y06C', z: 'C6', need: 3 }, { d: 'B1CX29Y00A', z: 'C5Y', need: 3 },
+      { d: 'B1CX29Y00B', z: 'C5Y', need: 3 }, { d: 'B1CX29Y00C', z: 'C5Y', need: 3 },
+      { d: 'B1CX29Y01A', z: 'C3', need: 3 }, { d: 'B1CX29Y01B', z: 'C3', need: 3 },
+      { d: 'B1CX29Y01C', z: 'C3', need: 3 }, { d: 'B1CX29Y02A', z: 'C3', need: 3 },
+      { d: 'B1CX29Y02B', z: 'C3', need: 3 }, { d: 'B1CX29Y02C', z: 'C3', need: 3 },
+      { d: 'B1CX29Y03A', z: 'C3', need: 3 }, { d: 'B1CX29Y03B', z: 'C3', need: 3 },
+      { d: 'B1CX29Y03C', z: 'C3', need: 3 }, { d: 'B1CX29Y04A', z: 'C3', need: 3 },
+      { d: 'B1CX29Y04B', z: 'C3', need: 3 }, { d: 'B1CX29Y04C', z: 'C3', need: 3 },
+      { d: 'B1CX29Y05A', z: 'C6', need: 3 }, { d: 'B1CX29Y05B', z: 'C6', need: 3 },
+      { d: 'B1CX29Y05C', z: 'C6', need: 3 }, { d: 'B1CX29Y06A', z: 'C6', need: 3 },
+      { d: 'B1CX29Y06B', z: 'C6', need: 3 }, { d: 'B1CX29Y06C', z: 'C6', need: 3 },
+      { d: 'B1CX30Y00A', z: 'C21YA', need: 3 }, { d: 'B1CX30Y00B', z: 'C21YA', need: 3 },
+      { d: 'B1CX30Y01A', z: 'C21', need: 3 }, { d: 'B1CX30Y01B', z: 'C21', need: 3 },
+      { d: 'B1CX30Y02A', z: 'C21', need: 3 }, { d: 'B1CX30Y02B', z: 'C21', need: 3 },
+      { d: 'B1CX30Y03A', z: 'C21', need: 3 }, { d: 'B1CX30Y03B', z: 'C21', need: 3 },
+      { d: 'B1CX30Y04A', z: 'C21', need: 3 }, { d: 'B1CX30Y04B', z: 'C21', need: 3 },
+      { d: 'B1CX30Y05A', z: 'C21', need: 3 }, { d: 'B1CX30Y05B', z: 'C21', need: 3 },
+      { d: 'B1CX30Y06A', z: 'C21', need: 3 }, { d: 'B1CX30Y06B', z: 'C21', need: 3 },
+      { d: 'B1CX31Y00A', z: 'C21', need: 3 }, { d: 'B1CX31Y00B', z: 'C21', need: 3 },
+      { d: 'B1CX31Y01A', z: 'C21X', need: 3 }, { d: 'B1CX31Y01B', z: 'C21X', need: 3 },
+      { d: 'B1CX31Y02A', z: 'C21X', need: 3 }, { d: 'B1CX31Y02B', z: 'C21X', need: 3 },
+      { d: 'B1CX31Y03A', z: 'C21X', need: 3 }, { d: 'B1CX31Y03B', z: 'C21X', need: 3 },
+      { d: 'B1CX31Y04A', z: 'C21X', need: 3 }, { d: 'B1CX31Y04B', z: 'C21X', need: 3 },
+      { d: 'B1CX31Y05A', z: 'C5', need: 3 }, { d: 'B1CX31Y05B', z: 'C5', need: 3 },
+      { d: 'B1CX31Y05C', z: 'C5', need: 3 }, { d: 'B1CX31Y06A', z: 'C3X', need: 3 },
+      { d: 'B1CX31Y06B', z: 'C3X', need: 3 }, { d: 'B1CX31Y06C', z: 'C3X', need: 3 },
+      { d: 'L10', z: 'C6', need: 3 }, { d: 'L20', z: 'C6', need: 3 },
+      { d: 'LB1', z: 'C6', need: 3 }
     ]
   };
   // 検査項目と、その中の撮る内容。黒板カメラ（index.html）と同じ物を内蔵している。直すときは、両方を同じ中身にする
