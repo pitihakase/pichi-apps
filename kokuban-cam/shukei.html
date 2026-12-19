@@ -63,12 +63,18 @@ main{flex:1;display:flex;min-height:0}
 .irow{display:flex;flex-wrap:wrap;gap:16px 14px;align-items:flex-start}
 .igroup{max-width:100%}
 .igroup h3{margin:0 0 6px;font-size:14px;line-height:1.35;min-height:2.7em;display:flex;align-items:flex-end;gap:8px}
-.igroup h3 span{color:var(--muted);font-weight:400;white-space:nowrap}
+.igroup .cnt{margin:0 0 6px;font-size:14px;font-weight:700}
+.igroup .cnt.none{color:var(--muted);font-weight:400}
+.igroup .cnt.yet{color:#b45309}
+.igroup .cnt.ok{color:#15803d}
 .igroup .cards{display:flex;flex-wrap:wrap;gap:10px}
 .igroup .card{width:230px}
-.igroup.multi h3 span{color:#b45309;font-weight:700}
-.card .away{margin-top:6px;font-size:12px;padding:3px 10px}
-.dupnote{margin:0 0 14px;padding:8px 12px;border:1px solid #f0c27a;background:#fff8ec;border-radius:8px;font-size:13px}
+.card{position:relative}
+.card.used,.card.used:hover{border-color:#15803d;box-shadow:0 0 0 2px #15803d}
+.card .utag{position:absolute;top:6px;left:6px;padding:2px 10px;border-radius:6px;background:#15803d;color:#fff;font-size:13px;font-weight:700}
+.card .use{display:block;width:100%;margin-top:6px;font-size:13px;padding:5px 10px}
+.card .away{display:block;width:100%;margin-top:6px;font-size:12px;padding:3px 10px}
+.usenote{margin:0 0 14px;padding:8px 12px;border:1px solid var(--line);background:#f6f6f8;border-radius:8px;font-size:13px}
 .igroup .nophoto{width:230px;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:#fafafa}
 #pane{flex:1;overflow:auto;background:var(--panel);padding:14px 16px}
 .sect h3{margin:14px 0 8px;font-size:15px}
@@ -138,6 +144,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 #viewer .vbar{color:#fff;margin-top:12px;display:flex;gap:14px;align-items:center}
 #viewer .vbar button{background:#333;color:#fff;border-color:#555}
 #viewer .vbar button:hover{background:#444}
+#viewer .vbar #vUse.on,#viewer .vbar #vUse.on:hover{background:#15803d;border-color:#15803d;font-weight:700}
+#viewer img.used{outline:4px solid #22c55e}
 </style>
 </head>
 <body>
@@ -188,13 +196,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
 <div id="viewer" role="dialog" aria-modal="true">
   <img id="vImg" alt="">
-  <div class="vbar"><button id="vPrev" type="button">← 前</button><span id="vInfo"></span><button id="vNext" type="button">次 →</button><button id="vClose" type="button">閉じる（Esc）</button></div>
+  <div class="vbar"><button id="vPrev" type="button">← 前</button><span id="vInfo"></span><button id="vNext" type="button">次 →</button><button id="vUse" type="button" hidden>報告に使う</button><button id="vClose" type="button">閉じる（Esc）</button></div>
 </div>
 
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.32';
+  var VERSION = '0.33';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -208,6 +216,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     key: '',             // 左で選んだ製品番号（'' はすべて）
     tab: 'photos',
     urls: [], io: null,
+    marks: [],           // 「使用」の印を変えたときに、画面の文字を書き直す関数
     sort: { col: 'dt', desc: true },
     view: [], vi: -1, vUrl: null,
     fix: null            // 名前の付け直しの結果
@@ -217,7 +226,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   // 使わない写真をしまう先。集める場所の中に作る。ここにしまった写真は、読まない・数えない（消しはしない）
   var UNUSED = '不使用写真';
   S.loose = [];   // フォルダごと開けない場所（デスクトップなど）から、写真そのものを選んだ分。親のフォルダは持っていない（dir は null）
-  var RE = /^([^_]+)_(?:([^_]+)_)?(\d{8})-(\d{6})_([^_]+)\.jpe?g$/i;   // 製品番号_（検査）_日時_撮影者
+  var RE = /^([^_]+)_(?:([^_]+)_)?(\d{8})-(\d{6})_([^_]+?)(_使用)?\.jpe?g$/i;   // 製品番号_（検査）_日時_撮影者（_使用）
+  // 報告に使う写真は、名前の最後に「_使用」を付ける（博士の指示）。付けるのは、このアプリだけ。黒板カメラは付けない
+  // 同じ写真かどうかを名前で比べるときは、bareName で「_使用」を外してから比べる（印を付けた写真を、もう 1 回集めてしまわないため）
+  function bareName(n) { return n.replace(/_使用(\.jpe?g)$/i, '$1'); }
+  function markName(n) { return bareName(n).replace(/(\.jpe?g)$/i, '_使用$1'); }
   var nat = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
   // ---------- カメラに登録した製品の一覧（このページに内蔵） ----------
@@ -332,7 +345,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     if (!m) return null;
     var d = m[3], t = m[4];
     return {
-      key: canon(m[1]), insp: m[2] || '', who: m[5], stamp: d + '-' + t,
+      key: canon(m[1]), insp: m[2] || '', who: m[5], used: !!m[6], stamp: d + '-' + t,
       date: d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8),
       time: t.slice(0, 2) + ':' + t.slice(2, 4) + ':' + t.slice(4, 6)
     };
@@ -591,6 +604,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     renderKeys();
     Array.prototype.forEach.call(document.querySelectorAll('#nav button[data-t]'), function (b) { b.disabled = !live; b.classList.toggle('on', live && b.getAttribute('data-t') === S.tab); });
     freeUrls();
+    S.marks = [];
     var pane = $('pane');
     pane.textContent = '';
     if (!S.loaded) { renderStart(pane); return; }
@@ -745,6 +759,37 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     } catch (er) { setStatus('しまえませんでした（' + msg(er) + '）'); }
     finally { S.busy = false; }
   }
+  // 報告に使う写真の印を付ける・外す：名前の最後の「_使用」だけを変える（写真の中身は変えない）。1 つの項目で何枚付けてもよい
+  function canMark(e) { return !!(e && e.p && e.handle && e.dir); }
+  function usedOf(list) { return list.filter(function (e) { return e.p.used; }).length; }
+  async function setUse(e, on) {
+    if (!canMark(e)) return;
+    for (var t = 0; S.busy && t < 100; t++) await new Promise(function (ok) { setTimeout(ok, 100); });   // 自動で集めている間は、終わるのを待つ
+    if (S.busy) { setStatus('写真を集めている途中です。少し待ってから、もう一度押してください'); return; }
+    if (e.p.used === on) return;
+    S.busy = true;
+    var old = e.name, nn = on ? markName(old) : bareName(old);
+    try {
+      if (!(await askWrite([e]))) return;
+      await moveFile(e, e.dir, nn);
+      e.handle = await e.dir.getFileHandle(nn);
+      e.name = nn; e.path = e.loc + '/' + nn; e.p = parseName(nn); e.file = null;
+      // さっき集めた写真なら、「元に戻す」が今の名前で探せるようにする
+      if (S.op) S.op.items.forEach(function (x) { if (x.ok && !x.undone && x.toLoc === e.loc && x.toName === old) x.toName = nn; });
+      if (S.entries.indexOf(e) < 0) await loadAll();   // 待っている間に読み直されていたとき
+      else if (S.tab === 'photos') S.marks.forEach(function (f) { f(); });   // 文字と印だけを書き直す（写真は読み直さない）
+      else render();
+      setStatus((on ? '報告に使う写真にしました：' : '報告に使う写真から外しました：') + nn);
+    } catch (er) { setStatus('名前を変えられませんでした（' + msg(er) + '）'); }
+    finally { S.busy = false; }
+  }
+  // 写真のかどに「使用」の札を付け、枠を緑にする
+  function usedTag(c, e) {
+    var tag = el('div', 'utag', '使用');
+    c.appendChild(tag);
+    function f() { c.classList.toggle('used', e.p.used); tag.hidden = !e.p.used; }
+    f(); S.marks.push(f);
+  }
   function photoCard(e, canAway) {
     var i = S.view.length;
     S.view.push(e);
@@ -755,14 +800,27 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     cap.appendChild(el('b', '', e.p.date + ' ' + e.p.time));
     cap.appendChild(document.createElement('br'));
     cap.appendChild(document.createTextNode('撮影者：' + e.p.who));
-    if (canAway) {
-      cap.appendChild(document.createElement('br'));
-      var b = el('button', 'away', '使わない'); b.type = 'button';
-      b.title = 'この写真を「' + UNUSED + '」フォルダへしまう（消しません。あとで戻せます）';
-      b.addEventListener('click', function (ev) { ev.stopPropagation(); putAway(e); });
-      cap.appendChild(b);
+    if (canMark(e)) {
+      var u = el('button', 'use'); u.type = 'button';
+      u.title = '報告に使う写真は、ファイル名の最後に「使用」が付きます';
+      u.addEventListener('click', function (ev) { ev.stopPropagation(); setUse(e, !e.p.used); });
+      cap.appendChild(u);
+      var b = null;
+      if (canAway) {
+        b = el('button', 'away', UNUSED + 'へ移す'); b.type = 'button';
+        b.title = '撮り直しなどで要らなくなった写真を、「' + UNUSED + '」フォルダへしまう（消しません。あとで戻せます）';
+        b.addEventListener('click', function (ev) { ev.stopPropagation(); putAway(e); });
+        cap.appendChild(b);
+      }
+      var f = function () {
+        u.textContent = e.p.used ? '使うのをやめる' : '報告に使う';
+        u.classList.toggle('primary', !e.p.used);
+        if (b) b.hidden = e.p.used;   // 報告に使う写真は、しまえない
+      };
+      f(); S.marks.push(f);
     }
     c.appendChild(cap);
+    usedTag(c, e);
     c.addEventListener('click', function () { openViewer(i, S.view); });
     S.io.observe(ph);
     return c;
@@ -771,8 +829,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function renderProduct(pane, list) {
     var z = zumenOf(S.key), N = INSPECTIONS.length;
     var h = el('div', 'phead', S.key);
-    h.appendChild(el('small', '', (z ? '図面 ' + z + '　' : '') + '撮った項目 ' + itemsText(list) + '　写真 ' + list.length + ' 枚'));
+    var hs = el('small');
+    h.appendChild(hs);
     pane.appendChild(h);
+    function headText() { hs.textContent = (z ? '図面 ' + z + '　' : '') + '撮った項目 ' + itemsText(list) + '　写真 ' + list.length + ' 枚　報告に使う写真 ' + usedOf(list) + ' 枚'; }
+    headText(); S.marks.push(headText);
     var by = INSPECTIONS.map(function (g) { return g[2].map(function () { return []; }); }), rest = [];
     list.forEach(function (e) { var q = inspOf(e); if (q) by[q.k][q.i].push(e); else rest.push(e); });
     var counts = by.map(function (a) { return a.reduce(function (n, x) { return n + x.length; }, 0); });
@@ -794,18 +855,26 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.io = lazyImages(pane);
     var groups = S.insp === N ? [['検査項目を選ばずに撮った写真', rest]]
       : INSPECTIONS[S.insp][2].map(function (t, i) { return [(i + 1) + '. ' + t, by[S.insp][i]]; });
-    // 同じ内容に写真が 2 枚以上あるときは、使う 1 枚を人が選ぶ。使わない写真は「使わない」でしまう（アプリは選ばない）
+    // 1 つの内容に写真が何枚あってもよい。報告に使う写真は、人が選ぶ（アプリは選ばない。博士の指示）
     var canPut = FSA && !!S.dest && S.insp !== N;
-    if (canPut && groups.some(function (gr) { return gr[1].length > 1; })) pane.appendChild(el('div', 'dupnote', '同じ内容に、写真が 2 枚以上あります。使う写真を残して、使わない写真の「使わない」を押してください。押した写真は「' + UNUSED + '」フォルダへしまいます（消しません）。'));
+    if (groups.some(function (gr) { return gr[1].some(canMark); })) pane.appendChild(el('div', 'usenote', '報告に使う写真の「報告に使う」を押してください。1 つの項目で、何枚選んでもかまいません。選んだ写真は、ファイル名の最後に「使用」が付きます。'));
     // 内容ごとのかたまりを、横に並べる（画面の幅で折り返す）。写真がまだ無い内容は、同じ大きさの空の枠を置く
     var row = el('div', 'irow');
     groups.forEach(function (gr) {
       var n = Math.max(1, gr[1].length);
       var multi = canPut && gr[1].length > 1;
-      var box = el('div', 'igroup' + (multi ? ' multi' : '')), hh = el('h3', '', gr[0]);
+      var box = el('div', 'igroup');
       box.style.width = (n * 230 + (n - 1) * 10) + 'px';
-      hh.appendChild(el('span', '', gr[1].length + ' 枚'));
-      box.appendChild(hh);
+      box.appendChild(el('h3', '', gr[0]));
+      // 項目ごとの枚数（博士の指示）。写真があるのに、報告に使う写真がまだ決まっていない項目は、色を変える
+      var cn = el('div', 'cnt');
+      var cntText = function () {
+        var a = gr[1].length, u = usedOf(gr[1]);
+        cn.textContent = '写真 ' + a + ' 枚' + (a ? '・使用 ' + u + ' 枚' : '');
+        cn.className = 'cnt' + (!a ? ' none' : u ? ' ok' : ' yet');
+      };
+      cntText(); S.marks.push(cntText);
+      box.appendChild(cn);
       var cards = el('div', 'cards');
       if (!gr[1].length) cards.appendChild(el('div', 'nophoto', 'まだ写真がありません'));
       else gr[1].sort(byStamp).forEach(function (e) { cards.appendChild(photoCard(e, multi && !!e.handle && !!e.dir)); });
@@ -862,6 +931,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         cap.appendChild(document.createElement('br'));
         cap.appendChild(document.createTextNode('場所：' + e.loc));
         c.appendChild(cap);
+        usedTag(c, e);
         c.addEventListener('click', function () { openViewer(i, S.view); });
         grid.appendChild(c);
         S.io.observe(ph);
@@ -911,8 +981,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     bar.appendChild(b); pane.appendChild(bar);
   }
   // 一覧表
-  var COLS = [['name', '名前'], ['key', '製品番号'], ['insp', '検査'], ['dt', '撮影日時'], ['who', '撮影者'], ['loc', '場所']];
-  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'insp' ? e.p.insp : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
+  var COLS = [['name', '名前'], ['key', '製品番号'], ['insp', '検査'], ['used', '使用'], ['dt', '撮影日時'], ['who', '撮影者'], ['loc', '場所']];
+  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'insp' ? e.p.insp : c === 'used' ? (e.p.used ? '使用' : '') : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
   function renderList(pane) {
     var list = filtered(false).slice();
     var c = S.sort.col, dsc = S.sort.desc ? -1 : 1;
@@ -923,7 +993,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var t = el('table'), tr = el('tr');
     COLS.forEach(function (col) {
       var th = el('th', 'sort', col[1] + (S.sort.col === col[0] ? (S.sort.desc ? ' ▼' : ' ▲') : ''));
-      th.addEventListener('click', function () { if (S.sort.col === col[0]) S.sort.desc = !S.sort.desc; else { S.sort.col = col[0]; S.sort.desc = col[0] === 'dt'; } render(); });
+      th.addEventListener('click', function () { if (S.sort.col === col[0]) S.sort.desc = !S.sort.desc; else { S.sort.col = col[0]; S.sort.desc = col[0] === 'dt' || col[0] === 'used'; } render(); });
       tr.appendChild(th);
     });
     var thead = el('thead'); thead.appendChild(tr); t.appendChild(thead);
@@ -931,7 +1001,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.view = list;
     list.forEach(function (e, i) {
       var r = el('tr', 'click');
-      [e.name, e.p.key, e.p.insp, e.p.date + ' ' + e.p.time, e.p.who, e.loc]
+      [e.name, e.p.key, e.p.insp, e.p.used ? '使用' : '', e.p.date + ' ' + e.p.time, e.p.who, e.loc]
         .forEach(function (v) { r.appendChild(el('td', '', v)); });
       r.addEventListener('click', function () { openViewer(i, S.view); });
       tb.appendChild(r);
@@ -1397,7 +1467,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   async function readFix() {
     var bad = S.entries.filter(function (e) { return !e.p; });
     var names = {};
-    S.entries.forEach(function (e) { names[dirKey(e) + '\u0000' + e.name.toLowerCase()] = 1; });
+    S.entries.forEach(function (e) { names[dirKey(e) + '\u0000' + bareName(e.name).toLowerCase()] = 1; });
     var seenBy = {};
     var out = [], seen = {};
     for (var i = 0; i < bad.length; i++) {
@@ -1729,10 +1799,10 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       var it = { e: e, dir: d, folder: d ? d.name : folder, state: '' };
       if (d && !names[k]) {
         names[k] = {};
-        for await (var q of d.entries()) if (q[1].kind === 'file') names[k][fold(q[0])] = 1;
+        for await (var q of d.entries()) if (q[1].kind === 'file') names[k][fold(bareName(q[0]))] = 1;
       }
-      var nk = k + '\u0000' + fold(e.name);
-      if (names[k] && names[k][fold(e.name)]) it.state = 'exists';
+      var fn = fold(bareName(e.name)), nk = k + '\u0000' + fn;
+      if (names[k] && names[k][fn]) it.state = 'exists';
       else if (planned[nk]) it.state = 'dup';
       else { it.state = d ? 'move' : 'new'; planned[nk] = 1; }
       out.push(it);
@@ -1744,10 +1814,10 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function destWord() { return isGather() ? '集める先' : '移す先'; }
   async function planGather(list) {
     var names = {}, planned = {}, out = [];
-    for await (var pair of S.dest.entries()) if (pair[1].kind === 'file') names[fold(pair[0])] = 1;
-    try { var u = await S.dest.getDirectoryHandle(UNUSED); for await (var pr of u.entries()) if (pr[1].kind === 'file') names[fold(pr[0])] = 1; } catch (e) { }   // しまってある写真は、集め直さない
+    for await (var pair of S.dest.entries()) if (pair[1].kind === 'file') names[fold(bareName(pair[0]))] = 1;
+    try { var u = await S.dest.getDirectoryHandle(UNUSED); for await (var pr of u.entries()) if (pr[1].kind === 'file') names[fold(bareName(pr[0]))] = 1; } catch (e) { }   // しまってある写真は、集め直さない
     list.forEach(function (e) {
-      var it = { e: e, dir: S.dest, folder: '', state: '' }, k = fold(e.newName || e.name);   // newName：中の情報から作り直した名前
+      var it = { e: e, dir: S.dest, folder: '', state: '' }, k = fold(bareName(e.newName || e.name));   // newName：中の情報から作り直した名前
       if (names[k]) it.state = 'exists';
       else if (planned[k]) it.state = 'dup';
       else { it.state = 'move'; planned[k] = 1; }
@@ -2131,10 +2201,27 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       S.vUrl = URL.createObjectURL(f);
       $('vImg').src = S.vUrl;
     } catch (er) { $('vImg').removeAttribute('src'); }
-    $('vInfo').textContent = (i + 1) + ' / ' + L.length + '　' + e.name;
+    viewerText();
     $('vPrev').disabled = i === 0;
     $('vNext').disabled = i === L.length - 1;
     $('viewer').classList.add('open');
+  }
+  function viewerText() {
+    var e = S.vlist[S.vi], ok = canMark(e);
+    $('vInfo').textContent = (S.vi + 1) + ' / ' + S.vlist.length + '　' + e.name;
+    $('vUse').hidden = !ok;
+    $('vUse').textContent = ok && e.p.used ? '使うのをやめる' : '報告に使う';
+    $('vUse').classList.toggle('on', !(ok && e.p.used));
+    $('vImg').classList.toggle('used', !!(ok && e.p.used));
+  }
+  async function viewerUse() {
+    var e = S.vlist && S.vlist[S.vi];
+    if (!canMark(e)) return;
+    var want = !e.p.used;
+    await setUse(e, want);
+    if (!S.vlist || S.vlist[S.vi] !== e) return;   // 待っている間に、閉じた・次の写真へ進んだとき
+    viewerText();
+    if (e.p.used !== want) $('vInfo').textContent = $('status').textContent;   // できなかったわけは、窓の後ろに隠れるので、ここにも出す
   }
   function closeViewer() {
     $('viewer').classList.remove('open');
@@ -2155,8 +2242,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function today() { var t = new Date(); return '' + t.getFullYear() + ('0' + (t.getMonth() + 1)).slice(-2) + ('0' + t.getDate()).slice(-2); }
   function csvList() {
     var list = filtered(false).slice().sort(function (a, b) { return nat.compare(a.p.key, b.p.key) || (a.p.stamp < b.p.stamp ? -1 : 1); });
-    var rows = [['名前', '製品番号', '検査', '撮影日', '撮影時刻', '撮影者', '場所']];
-    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.insp, e.p.date, e.p.time, e.p.who, e.loc]); });
+    var rows = [['名前', '製品番号', '検査', '使用', '撮影日', '撮影時刻', '撮影者', '場所']];
+    list.forEach(function (e) { rows.push([e.name, e.p.key, e.p.insp, e.p.used ? '使用' : '', e.p.date, e.p.time, e.p.who, e.loc]); });
     download('写真の一覧_' + today() + '.csv', rows);
   }
   function csvSum() {
@@ -2189,6 +2276,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   });
   $('vPrev').addEventListener('click', function () { openViewer(S.vi - 1); });
   $('vNext').addEventListener('click', function () { openViewer(S.vi + 1); });
+  $('vUse').addEventListener('click', viewerUse);
   $('vClose').addEventListener('click', closeViewer);
   $('viewer').addEventListener('click', function (e) { if (e.target === this) closeViewer(); });
   document.addEventListener('keydown', function (e) {
