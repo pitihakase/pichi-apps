@@ -237,8 +237,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 
 <div id="sheetInsp" class="sheet" aria-modal="true" role="dialog">
   <div class="panel">
-    <div class="head"><h2>検査を選ぶ</h2><button id="btnInspNone" type="button">検査なし</button><button id="btnInspClose" type="button">閉じる</button></div>
-    <p>検査項目を選んでから、撮る内容を選びます。選んだ内容は黒板と写真の名前に入ります。</p>
+    <div class="head"><h2>検査を選ぶ</h2><button id="btnInspClose" type="button">閉じる</button></div>
+    <p>検査項目を選んでから、撮る内容を選びます。選んだ内容は黒板と写真の名前に入ります。選ばないと、撮れません。</p>
+    <div class="err" id="inspErr"></div>
     <div class="seg" id="inspSeg" role="group" aria-label="検査項目"></div>
     <div id="inspList" class="picklist"></div>
   </div>
@@ -266,7 +267,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8.8';
+  var VERSION = '0.8.9';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   // iPhone・iPad かどうか。写真の残し方が違う。
   // iPhone 以外（Android）：確認画面の「スマホに保存」で、スマホの「ダウンロード」フォルダにファイルで残す。これが本番の記録。
@@ -375,11 +376,12 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   }
   function setInsp(k, i) {
     state.k = k; state.i = i;
-    store.set('insp', k < 0 ? '' : k + ',' + i);
+    store.set('insp', k + ',' + i);
     $('sheetInsp').classList.remove('open');
     refreshInfo();
   }
-  function openInsp() {
+  function openInsp(msg) {
+    $('inspErr').textContent = typeof msg === 'string' ? msg : '';
     if (state.k >= 0) inspTab = state.k;
     renderInsp();
     $('sheetInsp').classList.add('open');
@@ -903,6 +905,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     if (state.busy) return;
     if (portrait.matches) { toast('iPhone を横にしてから撮ってください'); return; }
     if (!who()) { openSettings('先に撮影者の名前を入れてください。'); return; }
+    // 検査を選ばないと撮れない（博士の指摘）。選ばずに撮ると、写真の集計で、どの検査の写真か分からなくなる
+    if (!insp()) { openInsp('先に検査を選んでください。選んだら、もう一度シャッターを押してください。'); return; }
     var v = $('video'), W = v.videoWidth, H = v.videoHeight;
     if (!W || !H) { toast('カメラの準備ができていません'); return; }
     state.busy = true;
@@ -1455,7 +1459,6 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   $('btnBoard').addEventListener('click', openPick);
   $('btnInsp').addEventListener('click', openInsp);
   $('btnInspClose').addEventListener('click', function () { $('sheetInsp').classList.remove('open'); });
-  $('btnInspNone').addEventListener('click', function () { setInsp(-1, -1); });
   $('btnPickClose').addEventListener('click', closePick);
   $('btnPickAdd').addEventListener('click', addTemp);
   $('pickAdd').addEventListener('keydown', function (e) { if (e.key === 'Enter') addTemp(); });
