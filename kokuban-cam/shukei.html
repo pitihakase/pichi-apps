@@ -194,7 +194,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.31';
+  var VERSION = '0.32';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -309,6 +309,14 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     }
     return null;
   }
+  var INSP_ALL = INSPECTIONS.reduce(function (n, g) { return n + g[2].length; }, 0);   // 検査の内容の数（全部で何件）
+  // 写真の束で、検査の内容が何件そろっているか。同じ内容に 2 枚あっても 1 件。検査項目なしの写真は数えない
+  function itemsOf(list) {
+    var seen = {};
+    list.forEach(function (e) { var q = inspOf(e); if (q) seen[q.k + ',' + q.i] = 1; });
+    return Object.keys(seen).length;
+  }
+  function itemsText(list) { return itemsOf(list) + '/' + INSP_ALL + '件'; }   // 例：4/27件（黒板カメラの「撮った項目」と同じ数え方）
   var REG = PROJECT.drawings.map(function (x) { return { key: clean(x.d), z: x.z || '' }; });
   var REGMAP = {};
   REG.forEach(function (r) { REGMAP[fold(r.key)] = r; });
@@ -675,12 +683,12 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var box = $('keys');
     box.textContent = '';
     var list = filtered(true), g = groupBy(list);
-    var row = function (label, n, key, z) {
+    var row = function (label, n, key, z, text) {
       var r = el('div', 'krow' + (S.key === key ? ' on' : '') + (n ? '' : ' zero'));
       var l = el('span', '', label);
       if (z) l.appendChild(el('small', '', z));
       r.appendChild(l);
-      r.appendChild(el('span', 'n', n + ' 枚'));
+      r.appendChild(el('span', 'n', text || n + ' 枚'));
       r.addEventListener('click', function () { S.key = key; S.insp = -1; render(); });
       box.appendChild(r);
     };
@@ -688,10 +696,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var reg = REG.filter(function (r) { return hit(r.key); });
     var rest = Object.keys(g).filter(function (k) { return !REGMAP[fold(k)]; }).sort(nat.compare);
     if (reg.length) box.appendChild(el('div', 'khead', 'カメラに登録した製品'));
-    reg.forEach(function (r) { row(r.key, (g[r.key] || []).length, r.key, r.z); });
+    // 製品の行は、枚数ではなく、検査の内容が何件そろっているかを出す（博士の指示）
+    reg.forEach(function (r) { var a = g[r.key] || []; row(r.key, a.length, r.key, r.z, itemsText(a)); });
     if (S.key && S.key !== '#other' && !REGMAP[fold(S.key)] && !g[S.key]) rest.push(S.key);
     if (rest.length) box.appendChild(el('div', 'khead', REG.length ? 'カメラの一覧にない番号' : '製品番号'));
-    rest.forEach(function (k) { row(k, (g[k] || []).length, k); });
+    rest.forEach(function (k) { var a = g[k] || []; row(k, a.length, k, '', itemsText(a)); });
     if (!reg.length && !rest.length) box.appendChild(el('div', 'khead', '当てはまる製品番号がありません'));
     var on = otherList().length;
     if (on || S.key === '#other') { box.appendChild(el('div', 'khead', 'そのほか')); row('製品番号が分からない写真', on, '#other'); }
@@ -762,7 +771,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function renderProduct(pane, list) {
     var z = zumenOf(S.key), N = INSPECTIONS.length;
     var h = el('div', 'phead', S.key);
-    h.appendChild(el('small', '', (z ? '図面 ' + z + '　' : '') + '写真 ' + list.length + ' 枚'));
+    h.appendChild(el('small', '', (z ? '図面 ' + z + '　' : '') + '撮った項目 ' + itemsText(list) + '　写真 ' + list.length + ' 枚'));
     pane.appendChild(h);
     var by = INSPECTIONS.map(function (g) { return g[2].map(function () { return []; }); }), rest = [];
     list.forEach(function (e) { var q = inspOf(e); if (q) by[q.k][q.i].push(e); else rest.push(e); });
@@ -772,14 +781,14 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       S.insp = first >= 0 ? first : rest.length ? N : 0;
     }
     var bar = el('div', 'ibar');
-    function add(label, n, k) {
+    function add(label, text, k) {
       var b = el('button', S.insp === k ? 'on' : '', label); b.type = 'button';
-      b.appendChild(el('span', 'n', n + ' 枚'));
+      b.appendChild(el('span', 'n', text));
       b.addEventListener('click', function () { S.insp = k; render(); });
       bar.appendChild(b);
     }
-    INSPECTIONS.forEach(function (g, k) { add(g[0], counts[k], k); });
-    if (rest.length) add('検査項目なし', rest.length, N);
+    INSPECTIONS.forEach(function (g, k) { add(g[0], by[k].filter(function (x) { return x.length; }).length + '/' + g[2].length + '件', k); });
+    if (rest.length) add('検査項目なし', rest.length + ' 枚', N);
     pane.appendChild(bar);
     S.view = [];
     S.io = lazyImages(pane);
@@ -835,7 +844,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     keys.forEach(function (k) {
       var sec = el('div', 'sect');
       var h = el('h3', '', k + '　');
-      h.appendChild(el('span', '', g[k].length + ' 枚'));
+      h.appendChild(el('span', '', itemsText(g[k])));
       sec.appendChild(h);
       var grid = el('div', 'grid');
       g[k].sort(function (a, b) { return a.p.stamp < b.p.stamp ? -1 : a.p.stamp > b.p.stamp ? 1 : 0; }).forEach(function (e) {
