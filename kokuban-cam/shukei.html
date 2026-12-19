@@ -141,11 +141,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
 <header>
   <h1>写真の集計 <small id="ver2" style="font-size:11px;font-weight:400;color:var(--muted)"></small></h1>
-  <button id="btnPlace" class="primary" type="button" hidden title="はじめの1回だけ。写真を探すフォルダ（ピクチャ）を選ぶ">はじめの設定</button>
+  <button id="btnPlace" class="primary" type="button" hidden title="はじめの1回だけ。写真を集めておくフォルダを選ぶ">はじめの設定</button>
   <button id="btnGather" class="primary" type="button" title="探す場所の中から黒板カメラの写真を探して、集める場所へ集める">写真を集める</button>
   <span class="folder" id="folderName"></span>
   <nav id="nav" aria-label="そのほか">
-    <button type="button" data-t="list">一覧表</button><button type="button" data-t="sum">枚数</button><button type="button" data-t="gantt">工程表</button><button type="button" data-t="split">製品ごとに分ける</button><button id="btnFiles" type="button" title="デスクトップなど、フォルダごとは探せない場所の写真を、選んで集める">写真を選んで集める</button><button id="btnSrc" type="button" title="写真を探すフォルダを選び直す">場所を変える</button>
+    <button type="button" data-t="list">一覧表</button><button type="button" data-t="sum">枚数</button><button type="button" data-t="gantt">工程表</button><button type="button" data-t="split">製品ごとに分ける</button><button id="btnFiles" type="button" title="デスクトップなど、フォルダごとは探せない場所の写真を、選んで集める">写真を選んで集める</button><button id="btnPlace2" type="button" title="写真を集めておくフォルダを選び直す（デスクトップの中のフォルダなど）">集める場所を変える</button><button id="btnSrc" type="button" title="写真を探すフォルダを選び直す（ピクチャなど）">探す場所を変える</button>
     <span class="nl">写真データ修正</span>
     <button type="button" data-t="fix">名前の付け直し</button><button type="button" data-t="reedit">写真再編集</button><button id="btnReload" type="button" disabled title="集める場所のフォルダを、もう一度読む（ほかのアプリで写真を足した・消したとき）">フォルダを読み直す</button>
   </nav>
@@ -191,7 +191,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.22';
+  var VERSION = '0.23';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -428,7 +428,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     if (S.loose.length) t.push('まだ集めていない写真：' + S.loose.length + ' 枚');
     $('folderName').textContent = t.join('　');
     $('btnReload').disabled = !S.root && !S.dest;
-    $('btnPlace').hidden = !!S.src || !FSA;
+    $('btnPlace').hidden = !!(S.dest || S.lastDest) || !FSA;
   }
   // 許可を確かめ、なければ聞く。聞く画面を出せなかったときは false
   async function perm(h, mode) {
@@ -445,13 +445,17 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
   async function useRoot(dir) { await usePlace(dir); }
   async function useDest(dir) { await usePlace(dir); }
+  // 集める場所を選ぶ。人がいつも見ているデスクトップの中のフォルダ（「黒板カメラ受け箱」など）を選ぶ
+  // デスクトップそのものはブラウザーが開かせないが、その中のフォルダは開ける
   async function pickFolder() {
     if (!FSA) { S.noFsa = true; S.tab = 'photos'; render(); return; }
     try {
-      var dir = await window.showDirectoryPicker({ id: 'kokuban-place', mode: 'readwrite', startIn: 'pictures' });
+      var dir = await window.showDirectoryPicker({ id: 'kokuban-place', mode: 'readwrite', startIn: 'desktop' });
       await usePlace(dir);
       await quickGather();
-    } catch (e) { if (e && e.name !== 'AbortError') setStatus('集める場所を開けませんでした（' + msg(e) + '）'); }
+      if (S.src) await gatherNow();
+      else setStatus('集める場所を「' + dir.name + '」にしました。ほかのフォルダに届いた写真も集めるときは、右上の「探す場所を変える」でピクチャを選びます');
+    } catch (e) { if (e && e.name !== 'AbortError') setStatus('集める場所を開けませんでした（' + msg(e) + '）。許可を聞かれたら「許可する」を押してください'); }
   }
   function pickDest() { return pickFolder(); }
   // 覚えている集める場所を開く（ブラウザーが許可を聞き直すことがある）
@@ -486,7 +490,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
   async function pickFiles() {
     if (!window.showOpenFilePicker) { setStatus('このブラウザでは、写真を集められません。パソコンの Edge か Chrome で開いてください'); return; }
-    if (!S.dest) { setStatus('先に「はじめの設定」を押して、ピクチャを選んでください'); return; }
+    if (!S.dest) { setStatus('先に「はじめの設定」を押して、集める場所を決めてください'); return; }
     try {
       var hs = await window.showOpenFilePicker({ id: 'kokuban-photos', multiple: true, startIn: 'desktop', types: [{ description: '写真（JPEG）', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }] });
       await addLoose(hs);
@@ -589,8 +593,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var b = el('button', 'primary big', '写真を集める'); b.type = 'button';
     b.addEventListener('click', gatherNow);
     d.appendChild(b);
-    var b2 = el('button', 'big', '場所を変える'); b2.type = 'button'; b2.style.marginLeft = '10px';
-    b2.addEventListener('click', pickSrc);
+    var b2 = el('button', 'big', '集める場所を変える'); b2.type = 'button'; b2.style.marginLeft = '10px';
+    b2.addEventListener('click', pickFolder);
     d.appendChild(b2);
     pane.appendChild(d);
   }
@@ -599,12 +603,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     d.appendChild(el('h2', '', '使い方'));
     d.appendChild(el('p', '', '黒板カメラで撮った検査写真を、製品番号と検査項目ごとに見るページです。写真はこのパソコンの中で読むだけで、どこにも送りません。'));
     var ol = el('ol');
-    ['「はじめの設定」を押すと、フォルダを選ぶ窓が「ピクチャ」を開いて出ます。そのまま「フォルダーの選択」を押します。押すのは、はじめの1回だけです。',
+    ['「はじめの設定」を押して、写真を集めておくフォルダを選びます。デスクトップの中に作ったフォルダ（「黒板カメラ受け箱」など）にすると、いつも見える所に写真が集まります。押すのは、はじめの1回だけです。',
      '許可を聞かれたら、「サイトアクセス時は常に許可」（無ければ「許可する」）を押します。',
-     'あとは自動です。このページを開いている間、ピクチャの中から黒板カメラの写真だけを探して、ピクチャの中の「黒板カメラ」フォルダへ集めます（開いたときと、30 秒ごと）。',
+     'スマホの黒板カメラで保存するとき、OneDrive の保存先をそのフォルダにすると、写真はそこへ直接届きます。',
+     'ほかのフォルダ（ピクチャなど）に届いた写真も集めたいときは、右上の「探す場所を変える」でそのフォルダを選びます。開いている間、黒板カメラの写真だけを探して、集める場所へ自動で移します。',
      '左の製品番号を押し、検査項目を押すと、その内容ごとの写真が出ます。'].forEach(function (t) { ol.appendChild(el('li', '', t)); });
     d.appendChild(ol);
-    d.appendChild(el('p', 'msg', 'はじめの1回だけ押すのは、人がフォルダを選ぶまで、ブラウザーがページにフォルダを触らせないためです。\nデスクトップ・ドキュメント・ダウンロードは、ブラウザーの決まりで探す場所にできません。そこにある写真は、右上の「写真を選んで集める」で選ぶと集められます。\nEdge では、フォルダを選ぶ窓に「モバイルからアップロード」というボタンが出ます。Edge が付けている物で、このページでは使いません。'));
+    d.appendChild(el('p', 'msg', 'はじめの1回だけ押すのは、人がフォルダを選ぶまで、ブラウザーがページにフォルダを触らせないためです。\nデスクトップ・ドキュメント・ダウンロードそのものは、ブラウザーの決まりで選べません（その中のフォルダは選べます）。デスクトップの直下に届いてしまった写真は、右上の「写真を選んで集める」で選ぶと集められます。\nEdge では、フォルダを選ぶ窓に「モバイルからアップロード」というボタンが出ます。Edge が付けている物で、このページでは使いません。'));
     if (S.noFsa || !FSA) {
       var bx = el('div', 'box');
       bx.appendChild(el('p', 'warn', 'このブラウザでは、フォルダを直接開けません。パソコンの Microsoft Edge（または Google Chrome）で開いてください。会社の設定で止められている場合もあります。'));
@@ -617,12 +622,12 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       var b3 = el('button', 'primary big', '「' + S.lastDest.name + '」を開く'); b3.type = 'button';
       b3.addEventListener('click', openLast);
       d.appendChild(b3);
-      var b4 = el('button', 'big', '場所を変える'); b4.type = 'button'; b4.style.marginLeft = '10px';
-      b4.addEventListener('click', pickSrc);
+      var b4 = el('button', 'big', '集める場所を変える'); b4.type = 'button'; b4.style.marginLeft = '10px';
+      b4.addEventListener('click', pickFolder);
       d.appendChild(b4);
     } else {
       var b2 = el('button', 'primary big', 'はじめの設定'); b2.type = 'button';
-      b2.addEventListener('click', pickSrc);
+      b2.addEventListener('click', pickFolder);
       d.appendChild(b2);
     }
     pane.appendChild(d);
@@ -1685,7 +1690,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     try { ok = !!S.dest && (await S.dest.queryPermission({ mode: 'readwrite' })) === 'granted'; } catch (e) { ok = false; }
     if (!ok) {
       render();
-      setStatus('写真 ' + list.length + ' 枚を受け取りました。「はじめの設定」を押してピクチャを選ぶと、そこへ入ります');
+      setStatus('写真 ' + list.length + ' 枚を受け取りました。「はじめの設定」で集める場所を決めると、そこへ入ります');
       return false;
     }
     S.plan = await planGather(list);
@@ -1699,33 +1704,31 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     await doMove(true);
     return true;
   }
-  // はじめの設定：写真を探すフォルダ（ピクチャ）を 1 回だけ選ぶ。その中の「黒板カメラ」フォルダを集める場所にする（無ければ作る）
-  // ブラウザーは、人がフォルダを選ぶまでページにフォルダを触らせないので、この 1 回だけは省けない
+  // 探す場所を選ぶ：黒板カメラの写真を探すフォルダ（ピクチャなど、広いフォルダ）。ここで見つけた写真を、集める場所へ移す
   async function pickSrc() {
     if (!FSA) { S.noFsa = true; S.tab = 'photos'; render(); return; }
     try {
       var dir = await window.showDirectoryPicker({ id: 'kokuban-src', mode: 'readwrite', startIn: 'pictures' });
-      if (dir.name === '黒板カメラ') { await usePlace(dir); setStatus('「黒板カメラ」を開きました。ほかのフォルダからも集めるときは、「場所を変える」でピクチャを選んでください'); return; }
-      var dest = await dir.getDirectoryHandle('黒板カメラ', { create: true });
       S.src = dir;
       try { await kvSet('src', dir); } catch (e) { }
-      await usePlace(dest);
-      await gatherNow();
+      showFolders();
+      if (S.dest) await gatherNow();
+      else setStatus('探す場所を「' + dir.name + '」にしました。「はじめの設定」で、集める場所も決めてください');
     } catch (e) { if (e && e.name !== 'AbortError') setStatus('フォルダを開けませんでした（' + msg(e) + '）。許可を聞かれたら「許可する」を押してください'); }
   }
   // 探す場所の中（中のフォルダも全部）から黒板カメラの写真を探して、集める場所へ移す。移したら true
   // silent：自動で動かすとき。許可を聞かない・何も無ければ何も言わない
   async function gatherAuto(silent) {
     function say(t) { if (!silent) setStatus(t); }
-    if (!S.dest) { say('先に「はじめの設定」を押して、ピクチャを選んでください'); return false; }
-    if (!S.src) { say('先に「はじめの設定」を押して、ピクチャを選んでください'); return false; }
+    if (!S.dest) { say('先に「はじめの設定」を押して、集める場所を決めてください'); return false; }
+    if (!S.src) { say('先に、右上の「探す場所を変える」で、写真を探すフォルダ（ピクチャなど）を決めてください'); return false; }
     try {
       if (!silent) {
         if (!(await perm(S.src, 'readwrite'))) { say('「' + S.src.name + '」の写真を動かす許可がありませんでした。もう一度「写真を集める」を押すと、許可を聞く画面が出ます'); return false; }
         if (!(await perm(S.dest, 'readwrite'))) { say('「' + S.dest.name + '」へ入れる許可がありませんでした。もう一度「写真を集める」を押すと、許可を聞く画面が出ます'); return false; }
       }
       var rel = await S.src.resolve(S.dest);   // 集める場所が探す場所の中にあれば、そこは探さない（[] なら同じフォルダ）
-      if (rel && rel.length === 0) { say('探す場所と集める場所が同じフォルダです。「場所を変える」で、ピクチャを選んでください'); return false; }
+      if (rel && rel.length === 0) { say('探す場所と集める場所が同じフォルダです。「探す場所を変える」で、ピクチャなどを選んでください'); return false; }
       say('「' + S.src.name + '」の中を探しています…');
       var out = [], stat = { dirs: 0, other: 0, otherNames: [] };
       await scanDir(S.src, [], { label: S.src.name, top: 'src', skip: rel && rel.length ? rel.join('/') : null, inDest: false, extra: [], stat: stat }, out);
@@ -2034,7 +2037,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
 
   // ---------- 準備 ----------
-  $('btnPlace').addEventListener('click', pickSrc);
+  $('btnPlace').addEventListener('click', pickFolder);
+  $('btnPlace2').addEventListener('click', pickFolder);
   $('btnFiles').addEventListener('click', pickFiles);
   $('btnSrc').addEventListener('click', pickSrc);
   $('btnGather').addEventListener('click', gatherNow);
