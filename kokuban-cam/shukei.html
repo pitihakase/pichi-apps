@@ -194,7 +194,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.28';
+  var VERSION = '0.29';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -1728,7 +1728,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     for await (var pair of S.dest.entries()) if (pair[1].kind === 'file') names[fold(pair[0])] = 1;
     try { var u = await S.dest.getDirectoryHandle(UNUSED); for await (var pr of u.entries()) if (pr[1].kind === 'file') names[fold(pr[0])] = 1; } catch (e) { }   // しまってある写真は、集め直さない
     list.forEach(function (e) {
-      var it = { e: e, dir: S.dest, folder: '', state: '' }, k = fold(e.name);
+      var it = { e: e, dir: S.dest, folder: '', state: '' }, k = fold(e.newName || e.name);   // newName：中の情報から作り直した名前
       if (names[k]) it.state = 'exists';
       else if (planned[k]) it.state = 'dup';
       else { it.state = 'move'; planned[k] = 1; }
@@ -1783,6 +1783,41 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       await useSrc(await window.showDirectoryPicker({ id: 'kokuban-src', mode: 'readwrite', startIn: 'pictures' }));
     } catch (e) { if (e && e.name !== 'AbortError') setStatus('フォルダを開けませんでした（' + msg(e) + '）。許可を聞かれたら「許可する」を押してください'); }
   }
+  // ---------- 名前が変わった黒板カメラの写真を、中の情報で見分ける ----------
+  // iPhone で「画像を保存」→「写真」アプリ → OneDrive と通った写真は、名前が 20261219_035828000_iOS.jpg のように変わって届く。
+  // 黒板カメラは、製品番号・検査・撮影者・撮影日時を写真の中（XMP）にも書いているので、そこから元の名前を作り直す。
+  // 読むのは、名前が黒板カメラの形でない jpg のうち、届いてから SEEN_DAYS 日以内の物だけ（古い写真を全部読むと、OneDrive が全部ダウンロードし直すため）。
+  // 1 度読んだ写真は覚えておき（kv の 'seen'）、読み直さない。
+  var SEEN = null, SEEN_DAYS = 60;
+  function xmlUn(t) { return t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
+  function nameFromXmp(txt) {
+    if (!/xmp:CreatorTool="kokuban-cam /.test(txt)) return '';
+    function at(k) { var m = new RegExp(k + '="([^"]*)"').exec(txt); return m ? xmlUn(m[1]) : ''; }
+    var d = at('kc:DrawingNo'), code = at('kc:InspCode'), who = at('kc:Photographer');
+    var t = /xmp:CreateDate="(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/.exec(txt);
+    if (!d || !who || !t) return '';
+    var nm = clean(d) + '_' + (code ? clean(code) + '_' : '') + t[1] + t[2] + t[3] + '-' + t[4] + t[5] + t[6] + '_' + clean(who) + '.jpg';
+    return parseName(nm) ? nm : '';
+  }
+  // out の中の、名前で見分けられなかった写真に、元の名前（newName）と中身（p）を付ける
+  async function nameInside(out) {
+    if (!SEEN) SEEN = (await kvGet('seen')) || {};
+    var next = {}, dirty = false, limit = Date.now() - SEEN_DAYS * 86400000;
+    for (var i = 0; i < out.length; i++) {
+      var e = out[i];
+      if (e.p) continue;
+      try {
+        var f = await e.handle.getFile();
+        if (f.lastModified < limit) continue;
+        var key = e.path + '|' + f.size + '|' + f.lastModified, nm;
+        if (key in SEEN) nm = SEEN[key];
+        else { nm = nameFromXmp(new TextDecoder('utf-8').decode(await f.slice(0, 262144).arrayBuffer())); dirty = true; }
+        next[key] = nm;
+        if (nm) { e.newName = nm; e.p = parseName(nm); }
+      } catch (er) { }
+    }
+    if (dirty || Object.keys(next).length !== Object.keys(SEEN).length) { SEEN = next; try { await kvSet('seen', next); } catch (er) { } }
+  }
   // 探す場所の中（中のフォルダも全部）から黒板カメラの写真を探して、集める場所へ移す。移したら true
   // silent：自動で動かすとき。許可を聞かない・何も無ければ何も言わない
   async function gatherAuto(silent) {
@@ -1805,6 +1840,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         } catch (e) { skipped.push(h.name); if (e && e.name === 'NotFoundError') lost = true; }   // フォルダが消された・名前が変わったとき
       }
       if (lost && !silent) { await setSrcs([]); say('探す場所（ピクチャ）を開けなくなりました。「はじめの設定」を押して、ピクチャを選び直してください'); return false; }
+      await nameInside(out);   // 名前が変わった写真（iPhone の「写真」アプリを通った写真）も拾う
       var list = out.filter(function (e) { return e.p; });
       var where = '探す場所 ' + names.length + ' か所（' + names.join('、') + '。フォルダ ' + dirs + ' 個）';
       var warn = skipped.length ? '。「' + skipped.join('」「') + '」は、許可が無いか開けなかったので、探していません' : '';
@@ -1933,13 +1969,14 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     for (var i = 0; i < todo.length; i++) {
       setStatus('移しています… ' + (i + 1) + ' / ' + todo.length);
       var it = todo[i];
-      var rec = { fromDir: it.e.dir, fromName: it.e.name, fromLoc: it.e.loc, toName: it.e.name, toLoc: S.dest.name + (it.folder ? '/' + it.folder : ''), top: it.e.top };
+      var nn = it.e.newName || it.e.name;   // 名前が変わって届いた写真は、元の名前に付け直して入れる
+      var rec = { fromDir: it.e.dir, fromName: it.e.name, fromLoc: it.e.loc, toName: nn, toLoc: S.dest.name + (it.folder ? '/' + it.folder : ''), top: it.e.top };
       try {
         var d = G ? S.dest : it.dir || made[fold(it.folder)];
         if (!d) { d = await S.dest.getDirectoryHandle(it.folder, { create: true }); made[fold(it.folder)] = d; op.madeDirs.push(it.folder); }
         rec.toDir = d;
-        if (it.e.top === 'loose') { await copyFile(it.e, d, it.e.name); rec.loose = it.e; }
-        else await moveFile(it.e, d, it.e.name);
+        if (it.e.top === 'loose') { await copyFile(it.e, d, nn); rec.loose = it.e; }
+        else await moveFile(it.e, d, nn);
         rec.ok = true;
       } catch (er) { rec.err = msg(er); }
       op.items.push(rec);
