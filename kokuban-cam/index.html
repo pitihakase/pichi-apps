@@ -97,6 +97,10 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 .prow .dn .zm{font-size:12px;font-weight:400;color:var(--muted)}
 .prow .ct{flex:1;min-width:0;color:var(--muted);font-size:13px}
 .prow .ct b{color:#fff;font-size:15px}
+#pickMsg:empty,#inspErr:empty{display:none}
+#pickMsg,#inspErr{margin:0 0 8px}
+#inspSeg{margin-top:8px}
+.prow .tk{flex:none;color:var(--accent);font-size:13px;font-weight:700}
 .prow .badge{font-size:11px;padding:2px 6px;border-radius:6px;background:#5e5ce6;color:#fff;font-weight:600}
 .prow button{min-height:38px;padding:6px 10px;font-size:13px;flex:none}
 .prow button.on{background:var(--accent);color:#000;font-weight:700}
@@ -218,6 +222,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <div id="sheetPick" class="sheet" aria-modal="true" role="dialog">
   <div class="panel">
     <div class="head"><h2>製品を選ぶ</h2><button id="btnPickClose" type="button">閉じる</button></div>
+    <div class="err" id="pickMsg"></div>
     <div class="pickbar">
       <input id="pickSearch" type="search" autocomplete="off" placeholder="製品番号で探す（図面の C6 などでも探せます）">
       <div class="seg" role="group" aria-label="表示する製品">
@@ -267,7 +272,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8.9';
+  var VERSION = '0.8.10';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   // iPhone・iPad かどうか。写真の残し方が違う。
   // iPhone 以外（Android）：確認画面の「スマホに保存」で、スマホの「ダウンロード」フォルダにファイルで残す。これが本番の記録。
@@ -308,7 +313,10 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     var q = new URLSearchParams(h);
     var got = false;
     ['j', 'n', 'd', 'p'].forEach(function (k) {
-      if (q.has(k)) { state[k] = (q.get(k) || '').trim(); got = true; }
+      if (!q.has(k)) return;
+      var v = (q.get(k) || '').trim();
+      if (k === 'd') setProduct(v); else state[k] = v;
+      got = true;
     });
     return got;
   }
@@ -344,15 +352,25 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     ['製品検査', '製品検査', ['製品名・製造年月日・製造番号', '製品形状', '打込金物種類・数量・取付状態', 'インサート箇所', '仕上げ種類および程度', 'ひび割れ、欠損',
       'ピンホール', '主筋位置・突出状況', '継手位置・配筋状態', '注排出口の数、閉塞状況', 'リンクジョイントの径・位置・数量', '清掃状況']]
   ];
-  (function () {
+  var INSP_ALL = INSPECTIONS.reduce(function (n, g) { return n + g[2].length; }, 0);   // 検査の内容の数（全部で何件）
+  function inspCode(k, i) { return INSPECTIONS[k][1] + '-' + (i + 1); }
+  // 前に選んだ検査を読みもどす。選んだときと同じ製品のときだけ（別の製品の検査で撮ってしまわないため）
+  function restoreInsp() {
     var m = /^(\d+),(\d+)$/.exec(store.get('insp', ''));
-    if (m && INSPECTIONS[+m[1]] && INSPECTIONS[+m[1]][2][+m[2]]) { state.k = +m[1]; state.i = +m[2]; }
-  })();
+    if (!m || !INSPECTIONS[+m[1]] || !INSPECTIONS[+m[1]][2][+m[2]]) return;
+    inspTab = +m[1];
+    if (state.d && store.get('inspFor', '') === dkey(state.d)) { state.k = +m[1]; state.i = +m[2]; }
+  }
+  // 製品を替えたら、検査も選び直す。項目の見出しは、前に開いていた所のままにする
+  function setProduct(d) {
+    if (dkey(d) !== dkey(state.d)) { if (state.k >= 0) inspTab = state.k; state.k = state.i = -1; }
+    state.d = d;
+  }
   // 今選んでいる検査（なければ null）。code は写真の名前に入る（例：配筋検査-3）
   function insp() {
     var g = INSPECTIONS[state.k];
     if (!g || !g[2][state.i]) return null;
-    return { name: g[0], item: g[2][state.i], no: state.i + 1, code: g[1] + '-' + (state.i + 1) };
+    return { name: g[0], item: g[2][state.i], no: state.i + 1, code: inspCode(state.k, state.i) };
   }
   var inspTab = 0;
   function renderInsp() {
@@ -360,7 +378,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     seg.textContent = ''; list.textContent = '';
     INSPECTIONS.forEach(function (g, k) {
       var b = document.createElement('button');
-      b.type = 'button'; b.textContent = g[0]; if (k === inspTab) b.className = 'on';
+      b.type = 'button'; b.textContent = g[0] + ' ' + takenIn(state.d, k) + '/' + g[2].length; if (k === inspTab) b.className = 'on';
       b.addEventListener('click', function () { inspTab = k; renderInsp(); });
       seg.appendChild(b);
     });
@@ -370,17 +388,19 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       var n = document.createElement('div'); n.className = 'dn'; n.style.minWidth = '36px'; n.textContent = String(i + 1);
       var c = document.createElement('div'); c.className = 'ct'; var bb = document.createElement('b'); bb.textContent = t; c.appendChild(bb);
       r.appendChild(n); r.appendChild(c);
+      if (isTaken(state.d, inspTab, i)) { var tk = document.createElement('div'); tk.className = 'tk'; tk.textContent = '撮影済み ✓'; r.appendChild(tk); }
       r.addEventListener('click', function () { setInsp(inspTab, i); });
       list.appendChild(r);
     });
   }
   function setInsp(k, i) {
     state.k = k; state.i = i;
-    store.set('insp', k + ',' + i);
+    store.set('insp', k + ',' + i); store.set('inspFor', dkey(state.d));
     $('sheetInsp').classList.remove('open');
     refreshInfo();
   }
   function openInsp(msg) {
+    if (!state.d) { openPick('先に製品を選んでください。検査は、そのあとに選びます。'); return; }
     $('inspErr').textContent = typeof msg === 'string' ? msg : '';
     if (state.k >= 0) inspTab = state.k;
     renderInsp();
@@ -399,6 +419,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   // 製品の一覧（このページに内蔵）。d = 製品番号（黒板と写真の名前に使う）、z = 図面（黒板と名前には出さず、写真の中の情報と検索にだけ使う）
   // 写真の集計（shukei.html）にも、同じ一覧を内蔵している。直すときは、両方を同じ中身にする
   // 製品は、PC製造管理システムの製品一覧（全 240 件）のうち、工事の柱の製品 120 件。番号と図面は、一覧の画面の文字をそのまま写した物
+  // need: 3 は、前に「3 枚」の目安として出していた数。今は使っていない（画面には、検査の内容 INSP_ALL 件のうち何件撮ったかを出す）
   // 入れていない物：物件が「デモ①」「デモ②」の 117 件（見本のデータ）と、L10・L20・LB1 の 3 件
   // L10・L20・LB1 は、図面の取り込みで、階の印を製品番号として読んだ物と見られるので外した（博士の決め）
   var PROJECT = {
@@ -470,8 +491,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function dkey(s) { return (s || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase(); }
   function loadJSON(k, def) { try { var v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
   function saveJSON(k, v) { try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) { } }
-  // この iPhone の記録：完了の印、保存した枚数（撮影者ごと・図面ごと）、仮に足した図面番号
-  var rec = { done: loadJSON('done', {}), count: loadJSON('count2', {}), temp: loadJSON('temp', []), recent: loadJSON('recent', []) };
+  // この iPhone の記録：完了の印、保存した枚数（撮影者ごと・図面ごと。黒板の「何枚目」に使う）、仮に足した図面番号、
+  // 撮った検査の内容（製品ごと。items[製品番号]['型枠検査-1'] = 1。画面の「撮った項目 5/27件」に使う。ほかのスマホで撮った分は入らない）
+  var rec = { done: loadJSON('done', {}), count: loadJSON('count2', {}), temp: loadJSON('temp', []), recent: loadJSON('recent', []), items: loadJSON('items', {}) };
   var official = {};
   PROJECT.drawings.forEach(function (x) { official[dkey(x.d)] = x; });
   (function () { // 正式な一覧に入った仮の番号は、自動で正式なものに置き換える
@@ -497,18 +519,39 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function isDone(d) { return !!rec.done[dkey(d)]; }
   function progressText(d) {
     if (!d) return '';
-    var x = findDrawing(d), n = countOf(d);
-    var s = '自分 ' + n + (x && x.need ? '/' + x.need : '') + '枚（次 ' + (n + 1) + '枚目）';
+    var x = findDrawing(d);
+    var s = '撮った項目 ' + takenOf(d) + '/' + INSP_ALL + '件';
     if (isDone(d)) s += '・完了';
     else if (!x) s += '・一覧にない';
     else if (x.temp) s += '・仮';
     return s;
   }
-  function addCount(d) {
+  // 写真を保存したとき：枚数を 1 つ増やし、写真の名前から、どの検査の内容を撮ったかを覚える
+  function addCount(d, name) {
     if (!dkey(d)) return;
     var k = countKey(d);
     rec.count[k] = (rec.count[k] || 0) + 1;
     saveJSON('count2', rec.count);
+    if (addItem(d, name)) saveJSON('items', rec.items);
+  }
+  function addItem(d, name) {
+    var m = /_([^_]+-\d+)_\d{8}-\d{6}_/.exec(name || ''), k = dkey(d);
+    if (!m || !k) return false;
+    (rec.items[k] = rec.items[k] || {})[m[1]] = 1;
+    return true;
+  }
+  function isTaken(d, k, i) { var t = rec.items[dkey(d)]; return !!(t && t[inspCode(k, i)]); }
+  function takenIn(d, k) { return INSPECTIONS[k][2].filter(function (x, i) { return isTaken(d, k, i); }).length; }
+  function takenOf(d) { return INSPECTIONS.reduce(function (n, g, k) { return n + takenIn(d, k); }, 0); }
+  // 0.8.9 までに保存した写真の分を、スマホの中の控えから 1 度だけ数える
+  function countOldItems() {
+    if (store.get('itemsInit', '')) return;
+    getCopies().then(function (list) {
+      list.forEach(function (r) { if (r.status === 'saved') addItem(r.d, r.name); });
+      saveJSON('items', rec.items);
+      store.set('itemsInit', '1');
+      refreshInfo();
+    }).catch(function () { });   // 控えを読めなければ、次に開いたときにもう一度
   }
 
   // ---------- 黒板を描く（画面のプレビューと写真の両方で使う） ----------
@@ -905,7 +948,8 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     if (state.busy) return;
     if (portrait.matches) { toast('iPhone を横にしてから撮ってください'); return; }
     if (!who()) { openSettings('先に撮影者の名前を入れてください。'); return; }
-    // 検査を選ばないと撮れない（博士の指摘）。選ばずに撮ると、写真の集計で、どの検査の写真か分からなくなる
+    // 製品と検査を選ばないと撮れない（博士の指示）。選ばずに撮ると、写真の集計で、どの製品のどの検査の写真か分からなくなる
+    if (!state.d) { openPick('先に製品を選んでください。'); return; }
     if (!insp()) { openInsp('先に検査を選んでください。選んだら、もう一度シャッターを押してください。'); return; }
     var v = $('video'), W = v.videoWidth, H = v.videoHeight;
     if (!W || !H) { toast('カメラの準備ができていません'); return; }
@@ -1025,7 +1069,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       var L = state.last;
       L.saved = true;
       if (L.idP) L.idP.then(function (id) { if (id) markSaved(id); });
-      addCount(state.last.d);
+      addCount(state.last.d, state.last.name);
       refreshInfo();
       toast('保存先に渡しました（' + state.last.d + '　' + progressText(state.last.d) + '）。受け箱に入ったか確かめてください。');
     }).catch(function (e) {
@@ -1044,7 +1088,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     closeReview();
     L.saved = true;
     if (L.idP) L.idP.then(function (id) { if (id) markSaved(id); });
-    addCount(L.d);
+    addCount(L.d, L.name);
     refreshInfo();
     toast('スマホの「ダウンロード」に保存しました（' + L.d + '　' + progressText(L.d) + '）');
   }
@@ -1054,7 +1098,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     saveToPhone(r.file, r.name);
     var first = r.status !== 'saved';
     markSaved(r.id).then(function () {
-      if (first) { addCount(r.d); refreshInfo(); }
+      if (first) { addCount(r.d, r.name); refreshInfo(); }
       closeViewer();
       renderGallery();
       toast('スマホの「ダウンロード」に保存しました');
@@ -1158,7 +1202,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
     navigator.share(data).then(function () {
       var first = r.status !== 'saved';
       return markSaved(r.id).then(function () {
-        if (first) { addCount(r.d); refreshInfo(); }
+        if (first) { addCount(r.d, r.name); refreshInfo(); }
         closeViewer();
         renderGallery();
         toast('保存先に渡しました。受け箱に入ったか確かめてください。');
@@ -1214,11 +1258,11 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       if (x.temp) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = '仮'; dn.appendChild(b); }
       var ct = document.createElement('div');
       ct.className = 'ct';
-      var n = countOf(x.d), nb = document.createElement('b');
-      nb.textContent = n + (x.need ? ' / ' + x.need : '') + ' 枚';
-      ct.appendChild(document.createTextNode('自分 '));
+      var n = takenOf(x.d), nb = document.createElement('b');
+      nb.textContent = n + ' / ' + INSP_ALL + ' 件';
+      ct.appendChild(document.createTextNode('撮った項目 '));
       ct.appendChild(nb);
-      if (x.need && n >= x.need && !isDone(x.d)) ct.appendChild(document.createTextNode('　枚数は足りています'));
+      if (n >= INSP_ALL && !isDone(x.d)) ct.appendChild(document.createTextNode('　全部撮りました'));
       var done = document.createElement('button');
       done.type = 'button';
       done.textContent = isDone(x.d) ? '完了 ✓' : '完了にする';
@@ -1235,8 +1279,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       box.appendChild(row);
     });
   }
-  function openPick() {
+  function openPick(msg) {
     $('pickErr').textContent = '';
+    $('pickMsg').textContent = typeof msg === 'string' ? msg : '';
     renderPick();
     $('sheetPick').classList.add('open');
     $('sheetPick').querySelector('.panel').scrollTop = 0;
@@ -1269,7 +1314,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   }
   function selectDrawing(d) {
     touchRecent(d);
-    state.d = d; state.n = PROJECT.name; state.p = '';
+    setProduct(d); state.n = PROJECT.name; state.p = '';
     closePick();
     refreshInfo();
     toast('製品 ' + d + ' にしました');
@@ -1347,7 +1392,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   function saveBoard() {
     var d = $('inD').value.trim();
     if (!d) { $('boardErr').textContent = '製品番号は必ず入れてください（写真の名前に使います）。'; return; }
-    state.n = $('inN').value.trim(); state.d = d;
+    state.n = $('inN').value.trim(); setProduct(d);
     $('sheetBoard').classList.remove('open');
     refreshInfo();
   }
@@ -1507,8 +1552,10 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   setInterval(drawOverlay, 20000);
 
   readHash();
+  restoreInsp();
   afterHash();
   refreshInfo();
+  countOldItems();
   startCamera();
   startGeo();
   if (!who()) openSettings('はじめに、撮影者の名前を入れてください。');
