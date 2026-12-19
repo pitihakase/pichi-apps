@@ -75,22 +75,40 @@ main{flex:1;display:flex;min-height:0}
 .ibar button{padding:10px 20px;font-size:15px;font-weight:500;border:2px solid #000;border-radius:0}
 .ibar button.on,.ibar button.on:hover{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
 .ibar button .n{font-size:12px;margin-left:8px}
-.irow{display:flex;flex-wrap:wrap;gap:18px 16px;align-items:flex-start}
-.igroup{max-width:100%}
+.ibar button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* 写真の並べ方：検査項目と間違えないように、枠のない字にして右端に置く（選ぶと青い下線。上の右の並びと同じ形） */
+.ibar .lay{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin-left:auto;font-size:13px;color:var(--muted)}
+.ibar .lay button,.ibar .lay button.on,.ibar .lay button.on:hover{padding:5px 9px 4px;font-size:13px;font-weight:500;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink);white-space:nowrap}
+.ibar .lay button:hover{color:var(--blue);border-bottom-color:var(--blue)}
+.ibar .lay button.on,.ibar .lay button.on:hover{color:var(--blue);border-bottom-color:var(--blue);font-weight:700}
+/* 並べ方ごとの写真の幅（--cw）。内容のかたまりの幅は、写真の枚数（--n）から決まる。cqw は、写真を並べる所の幅の 100 分の 1 */
+.irowbox{container-type:inline-size}
+.irow{--cw:230px;display:flex;flex-wrap:wrap;gap:18px 16px;align-items:flex-start}
+.irow.v-small{--cw:160px}
+.irow.v-big{--cw:max(320px,calc(50cqw - 8px))}
+.igroup{width:calc(var(--cw)*var(--n) + 10px*(var(--n) - 1));max-width:100%}
+.v-small .igroup h3{font-size:12px}
+/* 1 項目 1 段：左に内容の名前と枚数、右に写真を横に並べる */
+.irow.v-line{gap:0}
+.v-line .igroup{width:100%;display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:20px;padding:12px 0;border-bottom:1px solid var(--line)}
+.v-line .igroup h3{min-height:0;align-items:flex-start;margin-bottom:4px}
+.v-line .igroup .cnt{margin:0;padding:0;background:none}
+.v-line .igroup .cards{grid-column:2;grid-row:1/span 2}
+.v-line .igroup .nophoto{aspect-ratio:auto;height:38px}
 .igroup h3{margin:0 0 6px;font-size:14px;line-height:1.35;min-height:2.7em;display:flex;align-items:flex-end;gap:8px}
 .igroup .cnt{margin:0 0 8px;padding-bottom:5px;font-size:14px;font-weight:700;background:var(--two) left bottom/100% 1px no-repeat}
 .igroup .cnt.none{color:var(--muted);font-weight:400}
 .igroup .cnt.yet{color:var(--red-d)}
 .igroup .cnt.ok{color:var(--green-d)}
 .igroup .cards{display:flex;flex-wrap:wrap;gap:10px}
-.igroup .card{width:230px}
+.igroup .card{width:var(--cw);max-width:100%}
 .card{position:relative}
 .card.used,.card.used:hover{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
 .card .utag{position:absolute;top:0;left:0;padding:3px 12px;background:var(--green-d);color:#fff;font-size:13px;font-weight:700}
 .card .use{display:block;width:100%;margin-top:6px;font-size:13px;padding:5px 10px}
 .card .away{display:block;width:100%;margin-top:6px;font-size:12px;padding:3px 10px}
 .usenote{margin:0 0 16px;padding:9px 14px;background:var(--bg);border-left:4px solid var(--blue);font-size:13px;color:var(--text)}
-.igroup .nophoto{width:230px;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:var(--bg)}
+.igroup .nophoto{width:var(--cw);max-width:100%;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;background:var(--bg)}
 #pane{flex:1;overflow:auto;background:var(--panel);padding:16px 20px}
 .sect h3{margin:20px 0 10px;font-size:17px}
 .sect h3::before{width:1.5em;height:.75em;vertical-align:0}
@@ -222,7 +240,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.34';
+  var VERSION = '0.35';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -845,6 +863,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.io.observe(ph);
     return c;
   }
+  // 写真の並べ方。いちばん上が、はじめの並べ方
+  var LAYOUTS = [
+    ['line', '1 項目 1 段', '左に項目の名前、右に写真を横に並べる'],
+    ['small', '小さく', '写真を小さくして、たくさん並べる'],
+    ['mid', 'ふつう', '写真を中くらいの大きさで並べる'],
+    ['big', '大きく', '写真を大きくして、横に 2 枚ほど並べる']
+  ];
   // 製品番号を選んだとき：黒板カメラの検査項目を選ぶと、その内容ごとの写真を出す。写真がまだ無い内容も出す
   function renderProduct(pane, list) {
     var z = zumenOf(S.key), N = INSPECTIONS.length;
@@ -870,6 +895,20 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     }
     INSPECTIONS.forEach(function (g, k) { add(g[0], by[k].filter(function (x) { return x.length; }).length + '/' + g[2].length + '件', k); });
     if (rest.length) add('検査項目なし', rest.length + ' 枚', N);
+    // 写真の並べ方（博士の指示：選べるようにする。はじめは「1 項目 1 段」）。選んだ物は、この PC のブラウザーが覚える
+    var row = el('div', 'irow'), lay = el('span', 'lay', '並べ方：'), lays = [];
+    function setLayout(v) {
+      row.className = 'irow v-' + v;
+      lays.forEach(function (x) { x.b.classList.toggle('on', x.v === v); x.b.setAttribute('aria-pressed', String(x.v === v)); });
+    }
+    LAYOUTS.forEach(function (x) {
+      var b = el('button', '', x[1]); b.type = 'button'; b.title = x[2];
+      b.addEventListener('click', function () { lsSet('layout', x[0]); setLayout(x[0]); });
+      lays.push({ v: x[0], b: b }); lay.appendChild(b);
+    });
+    var saved = lsGet('layout', '');
+    setLayout(LAYOUTS.some(function (x) { return x[0] === saved; }) ? saved : LAYOUTS[0][0]);
+    bar.appendChild(lay);
     pane.appendChild(bar);
     S.view = [];
     S.io = lazyImages(pane);
@@ -878,13 +917,12 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     // 1 つの内容に写真が何枚あってもよい。報告に使う写真は、人が選ぶ（アプリは選ばない。博士の指示）
     var canPut = FSA && !!S.dest && S.insp !== N;
     if (groups.some(function (gr) { return gr[1].some(canMark); })) pane.appendChild(el('div', 'usenote', '報告に使う写真の「報告に使う」を押してください。1 つの項目で、何枚選んでもかまいません。選んだ写真は、ファイル名の最後に「使用」が付きます。'));
-    // 内容ごとのかたまりを、横に並べる（画面の幅で折り返す）。写真がまだ無い内容は、同じ大きさの空の枠を置く
-    var row = el('div', 'irow');
+    // 内容ごとのかたまりを並べる。写真は、どの並べ方でも横に並べ、画面の幅で折り返す。写真がまだ無い内容は、空の枠を置く
     groups.forEach(function (gr) {
       var n = Math.max(1, gr[1].length);
       var multi = canPut && gr[1].length > 1;
       var box = el('div', 'igroup');
-      box.style.width = (n * 230 + (n - 1) * 10) + 'px';
+      box.style.setProperty('--n', n);
       box.appendChild(el('h3', '', gr[0]));
       // 項目ごとの枚数（博士の指示）。写真があるのに、報告に使う写真がまだ決まっていない項目は、色を変える
       var cn = el('div', 'cnt');
@@ -901,7 +939,9 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       box.appendChild(cards);
       row.appendChild(box);
     });
-    pane.appendChild(row);
+    var rb = el('div', 'irowbox');
+    rb.appendChild(row);
+    pane.appendChild(rb);
   }
   function renderPhotos(pane) {
     renderOp(pane, 'move');
