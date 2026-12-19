@@ -266,7 +266,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8.7';
+  var VERSION = '0.8.8';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   // iPhone・iPad かどうか。写真の残し方が違う。
   // iPhone 以外（Android）：確認画面の「スマホに保存」で、スマホの「ダウンロード」フォルダにファイルで残す。これが本番の記録。
@@ -396,8 +396,9 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
   // ---------- この工事の図面（工事専用カメラ） ----------
   // 製品の一覧（このページに内蔵）。d = 製品番号（黒板と写真の名前に使う）、z = 図面（黒板と名前には出さず、写真の中の情報と検索にだけ使う）
   // 写真の集計（shukei.html）にも、同じ一覧を内蔵している。直すときは、両方を同じ中身にする
-  // 製品は、PC製造管理システムの製品一覧（全 240 件）のうち、工事の製品 123 件の全部。番号と図面は、一覧の画面の文字をそのまま写した物
-  // 残りの 117 件は、物件が「デモ①」「デモ②」のお試し用のデータなので、入れていない
+  // 製品は、PC製造管理システムの製品一覧（全 240 件）のうち、工事の柱の製品 120 件。番号と図面は、一覧の画面の文字をそのまま写した物
+  // 入れていない物：物件が「デモ①」「デモ②」の 117 件（見本のデータ）と、L10・L20・LB1 の 3 件
+  // L10・L20・LB1 は、図面の取り込みで、階の印を製品番号として読んだ物と見られるので外した（博士の決め）
   var PROJECT = {
     name: 'サイトPC',
     drawings: [
@@ -460,9 +461,7 @@ button.primary{background:var(--accent);color:#000;font-weight:700}
       { d: 'B1CX31Y04A', z: 'C21X', need: 3 }, { d: 'B1CX31Y04B', z: 'C21X', need: 3 },
       { d: 'B1CX31Y05A', z: 'C5', need: 3 }, { d: 'B1CX31Y05B', z: 'C5', need: 3 },
       { d: 'B1CX31Y05C', z: 'C5', need: 3 }, { d: 'B1CX31Y06A', z: 'C3X', need: 3 },
-      { d: 'B1CX31Y06B', z: 'C3X', need: 3 }, { d: 'B1CX31Y06C', z: 'C3X', need: 3 },
-      { d: 'L10', z: 'C6', need: 3 }, { d: 'L20', z: 'C6', need: 3 },
-      { d: 'LB1', z: 'C6', need: 3 }
+      { d: 'B1CX31Y06B', z: 'C3X', need: 3 }, { d: 'B1CX31Y06C', z: 'C3X', need: 3 }
     ]
   };
   function zumenOf(d) { var x = findDrawing(d); return x && x.z ? x.z : ''; }
