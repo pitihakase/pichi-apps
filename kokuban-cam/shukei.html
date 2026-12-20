@@ -256,7 +256,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.36';
+  var VERSION = '0.37';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -415,7 +415,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   // skip: 読まない中のフォルダ（もう一方の選んだフォルダが中にあるとき、二重に数えないため）
   async function countPhotos(dir) {
     var n = 0;
-    for await (var pair of dir.entries()) if (pair[1].kind === 'file' && /\.jpe?g$/i.test(pair[0])) n++;
+    for await (var pair of dir.entries()) if (pair[1].kind === 'file' && /\.(jpe?g|hei[cf])$/i.test(pair[0])) n++;
     return n;
   }
   async function scanDir(dir, rel, o, out) {
@@ -429,7 +429,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       }
       var loc = [o.label].concat(rel).join('/');
       var kind = /\.hei[cf]$/i.test(name) ? 'heic' : /\.(png|gif|webp|bmp)$/i.test(name) ? 'img' : '';
-      if (kind) { o.extra.push({ name: name, loc: loc, path: loc + '/' + name, handle: h, dir: dir, file: null, kind: kind }); continue; }
+      if (kind) { o.extra.push({ name: name, loc: loc, path: loc + '/' + name, handle: h, dir: dir, file: null, kind: kind, top: o.top }); continue; }
       if (!/\.jpe?g$/i.test(name)) { o.stat.other++; if (o.stat.otherNames.length < 5 && !/^(desktop\.ini|thumbs\.db|\.ds_store)$/i.test(name)) o.stat.otherNames.push(name); continue; }
       out.push({ name: name, loc: loc, path: loc + '/' + name, handle: h, dir: dir, file: null, p: parseName(name),
         top: o.top, destDepth: o.inDest ? rel.length : undefined });
@@ -463,7 +463,6 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function setExtras(extra, stat) {
     extra.sort(function (a, b) { return nat.compare(a.path, b.path); });
     S.extras = extra; S.stat = stat; S.loaded = true; S.loadErr = '';
-    S.heic = extra.filter(function (x) { return x.kind === 'heic'; }).map(function (x) { return x.path; });
   }
   function loadFromInput(files) {
     var out = [], extra = [], stat = { dirs: 0, other: 0, otherNames: [] }, dirs = {};
@@ -472,7 +471,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       var loc = parts.slice(0, -1).join('/');
       dirs[loc] = 1;
       var kind = /\.hei[cf]$/i.test(f.name) ? 'heic' : /\.(png|gif|webp|bmp)$/i.test(f.name) ? 'img' : '';
-      if (kind) { extra.push({ name: f.name, loc: loc, path: parts.join('/'), handle: null, dir: null, file: f, kind: kind }); return; }
+      if (kind) { extra.push({ name: f.name, loc: loc, path: parts.join('/'), handle: null, dir: null, file: f, kind: kind, top: 'root' }); return; }
       if (!/\.jpe?g$/i.test(f.name)) { stat.other++; if (stat.otherNames.length < 5) stat.otherNames.push(f.name); return; }
       out.push({ name: f.name, loc: loc, path: parts.join('/'), handle: null, dir: null, file: f, p: parseName(f.name), top: 'root' });
     });
@@ -882,7 +881,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         if (!it.isIntersecting) return;
         S.io.unobserve(it.target);
         var e = S.view[+it.target.getAttribute('data-i')];
-        fileOf(e).then(function (f) {
+        viewFile(e).then(function (f) {
           var u = URL.createObjectURL(f);
           S.urls.push(u);
           var img = new Image();
@@ -1072,7 +1071,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         if (!it.isIntersecting) return;
         S.io.unobserve(it.target);
         var e = it.target.hasAttribute('data-o') ? S.viewOther[+it.target.getAttribute('data-o')] : S.view[+it.target.getAttribute('data-i')];
-        fileOf(e).then(function (f) {
+        viewFile(e).then(function (f) {
           var u = URL.createObjectURL(f);
           S.urls.push(u);
           var img = new Image();
@@ -1737,6 +1736,232 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     await finishOp(op, '名前を付け直しました');
   }
 
+  // ---------- HEIC（iPhone の普通のカメラの写真） ----------
+  // Chrome も Edge も、HEIC をそのままでは表示できない。中の絵は HEVC という動画と同じ形で、小さい四角に分けて入っている。
+  // 入れ物（ISO 23008-12）をここで読み、四角をブラウザーの動画の部品（WebCodecs の VideoDecoder）で開いて、1 枚に並べる。
+  // 外の部品は使わない。写真はどこにも送らない。HEVC を開けるかは PC の画面の部品しだい（開けない PC もある。hevcOk で調べる）。
+  function isHeic(b) { return b.length >= 12 && startsAt(b, 4, 'ftyp') && /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(ascii(b.subarray(8, 12))); }
+  function boxText(b, x) { return Array.prototype.join.call(b.subarray(x.s, x.e)); }
+  function noHevc() { var e = new Error('この PC のブラウザーでは、HEIC の写真を開けません'); e.noHevc = true; return e; }
+  var hevcP = null;
+  function hevcOk() {
+    if (!hevcP) hevcP = !window.VideoDecoder ? Promise.resolve(false) :
+      VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L93.B0', codedWidth: 512, codedHeight: 512 }).then(function (r) { return !!r.supported; }, function () { return false; });
+    return hevcP;
+  }
+  // 入れ物を読む。b はファイルの中身全部
+  function heicOpen(b) {
+    var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), bad = function () { return new Error('HEIC の中を読めません'); };
+    var u8 = function (o) { return dv.getUint8(o); }, u16 = function (o) { return dv.getUint16(o); }, u32 = function (o) { return dv.getUint32(o); };
+    function num(o, n) { return n === 0 ? 0 : n === 2 ? u16(o) : n === 4 ? u32(o) : u32(o) * 4294967296 + u32(o + 4); }
+    function boxes(a, e) {
+      var out = [];
+      while (a + 8 <= e) {
+        var n = u32(a), s = a + 8;
+        if (n === 1) { n = num(a + 8, 8); s = a + 16; } else if (n === 0) n = e - a;
+        if (a + n > e || s > a + n) break;
+        out.push({ t: String.fromCharCode(b[a + 4], b[a + 5], b[a + 6], b[a + 7]), s: s, e: a + n });
+        a += n;
+      }
+      return out;
+    }
+    function one(list, t) { return list.filter(function (x) { return x.t === t; })[0]; }
+    var meta = one(boxes(0, b.length), 'meta');
+    if (!isHeic(b) || !meta) throw bad();
+    var m = boxes(meta.s + 4, meta.e), pitm = one(m, 'pitm'), iinf = one(m, 'iinf'), iloc = one(m, 'iloc'), iprp = one(m, 'iprp'), iref = one(m, 'iref'), idat = one(m, 'idat');
+    if (!pitm || !iinf || !iloc || !iprp) throw bad();
+    var h = { b: b, main: u8(pitm.s) ? u32(pitm.s + 4) : u16(pitm.s + 4), type: {}, loc: {}, prop: {}, parts: {}, exif: 0 }, i, j, k, o;
+    boxes(iinf.s + (u8(iinf.s) ? 8 : 6), iinf.e).forEach(function (x) {
+      var v = u8(x.s), w = v >= 3 ? 4 : 2;
+      if (x.t !== 'infe' || v < 2) return;
+      var id = num(x.s + 4, w), ty = String.fromCharCode.apply(null, b.subarray(x.s + 6 + w, x.s + 10 + w));
+      h.type[id] = ty; if (ty === 'Exif' && !h.exif) h.exif = id;
+    });
+    var lv = u8(iloc.s), so = u8(iloc.s + 4) >> 4, sl = u8(iloc.s + 4) & 15, sb = u8(iloc.s + 5) >> 4, si = lv ? u8(iloc.s + 5) & 15 : 0, iw = lv < 2 ? 2 : 4;
+    var cnt = num(iloc.s + 6, iw);
+    for (o = iloc.s + 6 + iw, i = 0; i < cnt; i++) {
+      var id = num(o, iw), way = 0; o += iw;
+      if (lv) { way = u16(o) & 15; o += 2; }
+      o += 2; var base = num(o, sb); o += sb;
+      var ext = [], n = u16(o); o += 2;
+      for (j = 0; j < n; j++) { o += si; ext.push([base + num(o, so), num(o + so, sl)]); o += so + sl; }
+      h.loc[id] = { way: way, ext: ext };
+    }
+    if (iref) {
+      var rw = u8(iref.s) ? 4 : 2;
+      boxes(iref.s + 4, iref.e).forEach(function (x) {
+        if (x.t !== 'dimg') return;
+        var a = [], c = u16(x.s + rw);
+        for (var q = 0; q < c; q++) a.push(num(x.s + rw + 2 + q * rw, rw));
+        h.parts[num(x.s, rw)] = a;
+      });
+    }
+    var ip = boxes(iprp.s, iprp.e), ipco = one(ip, 'ipco');
+    if (!ipco) throw bad();
+    var props = boxes(ipco.s, ipco.e);
+    ip.forEach(function (x) {
+      if (x.t !== 'ipma') return;
+      var w = u8(x.s) ? 4 : 2, wide = u8(x.s + 3) & 1, c = u32(x.s + 4), q = x.s + 8;
+      for (i = 0; i < c; i++) {
+        var id = num(q, w), n = u8(q + w), a = []; q += w + 1;
+        for (k = 0; k < n; k++) { var ix = wide ? u16(q) & 0x7FFF : u8(q) & 0x7F; q += wide ? 2 : 1; if (props[ix - 1]) a.push(props[ix - 1]); }
+        h.prop[id] = a;
+      }
+    });
+    h.data = function (id) {
+      var L = h.loc[id], from = 0;
+      if (!L) throw bad();
+      if (L.way === 1) { if (!idat) throw bad(); from = idat.s; } else if (L.way) throw bad();
+      return cat.apply(null, L.ext.map(function (x) {
+        var a = from + x[0], e = x[1] ? a + x[1] : L.way ? idat.e : b.length;
+        if (e > b.length) throw new Error('HEIC が途中で切れています');
+        return b.subarray(a, e);
+      }));
+    };
+    h.get = function (id, t) { return one(h.prop[id] || [], t); };
+    h.u8 = u8; h.u16 = u16; h.u32 = u32;
+    return h;
+  }
+  // 中の撮影情報（Exif の TIFF の部分）。無ければ null
+  function heicExif(h) {
+    if (!h.exif) return null;
+    var d = h.data(h.exif), at = d.length > 4 ? 4 + new DataView(d.buffer, d.byteOffset, 4).getUint32(0) : 0;
+    return at && at + 8 < d.length ? d.slice(at) : null;
+  }
+  // 出来上がりの大きさ（回したあと）
+  function heicSize(h) {
+    var s = h.get(h.main, 'ispe'), c = h.get(h.main, 'clap'), r = h.get(h.main, 'irot');
+    var W = h.u32(s.s + 4), H = h.u32(s.s + 8);
+    if (c) { W = Math.round(h.u32(c.s) / h.u32(c.s + 4)); H = Math.round(h.u32(c.s + 8) / h.u32(c.s + 12)); }
+    return r && h.u8(r.s) & 1 ? [H, W] : [W, H];
+  }
+  // 四角（ids）を順に開いて、draw(絵, 何番目) に渡す
+  async function heicTiles(h, ids, draw) {
+    var cfgOf = function (id) { var x = h.get(id, 'hvcC'); if (!x || h.type[id] !== 'hvc1') throw new Error('この形の HEIC は開けません'); return x; };
+    var c = cfgOf(ids[0]), d = h.b.slice(c.s, c.e), sz = h.get(ids[0], 'ispe'), i, s = '', x, rev = 0, flags;
+    if (ids.some(function (id) { var o = cfgOf(id); return o !== c && boxText(h.b, o) !== boxText(h.b, c); })) throw new Error('この形の HEIC は開けません');
+    // ブラウザーに渡す、HEVC の種類の名前（hvc1.3.E.L90.B0 など。ISO 14496-15 の E.3）
+    flags = h.u32(c.s + 2);
+    for (i = 0; i < 32; i++) if (flags & (1 << i)) rev += Math.pow(2, 31 - i);
+    s = 'hvc1.' + ['', 'A', 'B', 'C'][d[1] >> 6] + (d[1] & 31) + '.' + rev.toString(16).toUpperCase() + '.' + (d[1] & 32 ? 'H' : 'L') + d[12];
+    for (x = 11; x > 6 && !d[x]; x--);
+    for (i = 6; i <= x; i++) s += '.' + d[i].toString(16).toUpperCase();
+    // 色：iPhone の写真は Display P3 で、ICC に書いてある。動画のほうに書いていないときの値も、写真の決まりに合わせる
+    var want = { primaries: 'bt709', transfer: 'iec61966-2-1' }, base = { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'smpte170m', fullRange: true };
+    [h.main, ids[0]].forEach(function (id) {
+      (h.prop[id] || []).forEach(function (q) {
+        if (q.t !== 'colr') return;
+        var k = ascii(h.b.subarray(q.s, q.s + 4));
+        if (k === 'nclx') {
+          var m = { 1: 'bt709', 5: 'bt470bg', 6: 'smpte170m', 9: 'bt2020-ncl' }[h.u16(q.s + 8)];
+          if (m) { want.matrix = m; want.fullRange = !!(h.u8(q.s + 10) & 128); }
+          if (h.u16(q.s + 4) === 12) want.primaries = 'smpte432';
+        } else if (/D.?i.?s.?p.?l.?a.?y.? .?P.?3/.test(String.fromCharCode.apply(null, h.b.subarray(q.s, Math.min(q.e, q.s + 2000))))) want.primaries = 'smpte432';
+      });
+    });
+    Object.keys(want).forEach(function (k) { base[k] = want[k]; });
+    var conf = { codec: s, description: d, codedWidth: h.u32(sz.s + 4), codedHeight: h.u32(sz.s + 8), colorSpace: base };
+    if (!(await VideoDecoder.isConfigSupported(conf)).supported) throw noHevc();
+    var err = null, jobs = [], done = 0;
+    async function take(f) {
+      try {
+        var cs = f.colorSpace, diff = Object.keys(want).some(function (k) { return cs[k] !== want[k]; });
+        if (diff && f.format) {   // 動画のほうの色の名札が写真と違うときは、写真の色の名札に付けかえる
+          var r = f.visibleRect, buf = new Uint8Array(f.allocationSize()), lay = await f.copyTo(buf);
+          var g = new VideoFrame(buf, { format: f.format, codedWidth: r.width, codedHeight: r.height, layout: lay, timestamp: f.timestamp,
+            colorSpace: { primaries: want.primaries, transfer: want.transfer, matrix: want.matrix || cs.matrix || base.matrix, fullRange: want.fullRange === undefined ? (cs.fullRange === null ? true : cs.fullRange) : want.fullRange } });
+          f.close(); f = g;
+        }
+        draw(f, f.timestamp / 1000); done++;
+      } finally { f.close(); }
+    }
+    var dec = new VideoDecoder({ output: function (f) { jobs.push(take(f).catch(function (e) { err = err || e; })); }, error: function (e) { err = err || e; } });
+    try {
+      dec.configure(conf);
+      for (i = 0; i < ids.length && !err; i++) dec.decode(new EncodedVideoChunk({ type: 'key', timestamp: i * 1000, data: h.data(ids[i]) }));
+      if (!err) await dec.flush();
+      await Promise.all(jobs);
+    } catch (e) { err = err || e; }
+    if (dec.state !== 'closed') dec.close();
+    if (err) throw err;
+    if (done !== ids.length) throw new Error('HEIC の絵が足りません（' + done + ' / ' + ids.length + '）');
+  }
+  // 1 枚の絵にする（向きも直す）
+  async function heicDraw(h) {
+    var ids = [h.main], cols = 1, s = h.get(h.main, 'ispe'), tw = 0, th = 0, W, H;
+    if (!s) throw new Error('HEIC の中を読めません');
+    W = h.u32(s.s + 4); H = h.u32(s.s + 8);
+    if (h.type[h.main] === 'grid') {
+      var g = h.data(h.main), gv = new DataView(g.buffer, g.byteOffset, g.byteLength), big = g[1] & 1;
+      ids = h.parts[h.main] || []; cols = g[3] + 1;
+      W = big ? gv.getUint32(4) : gv.getUint16(4); H = big ? gv.getUint32(8) : gv.getUint16(6);
+      if (!ids.length || ids.length !== cols * (g[2] + 1)) throw new Error('HEIC の中を読めません');
+      var ts = h.get(ids[0], 'ispe'); tw = h.u32(ts.s + 4); th = h.u32(ts.s + 8);
+    }
+    var cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d');
+    await heicTiles(h, ids, function (f, i) { cx.drawImage(f, (i % cols) * tw, Math.floor(i / cols) * th); });
+    (h.prop[h.main] || []).forEach(function (q) {
+      var w = cv.width, e = cv.height, n, c, a;
+      if (q.t === 'clap') {   // まわりを切り落とす
+        var v = [0, 4, 8, 12, 16, 20, 24, 28].map(function (o, k) { return k === 4 || k === 6 ? h.u32(q.s + o) | 0 : h.u32(q.s + o); });
+        var cw = Math.round(v[0] / v[1]), ch = Math.round(v[2] / v[3]);
+        n = new OffscreenCanvas(cw, ch);
+        n.getContext('2d').drawImage(cv, -Math.round((w - cw) / 2 + v[4] / v[5]), -Math.round((e - ch) / 2 + v[6] / v[7]));
+        cv = n;
+      } else if (q.t === 'irot' && (a = h.u8(q.s) & 3)) {   // 左回りに 90 度 × a
+        n = new OffscreenCanvas(a & 1 ? e : w, a & 1 ? w : e); c = n.getContext('2d');
+        c.translate(n.width / 2, n.height / 2); c.rotate(-a * Math.PI / 2); c.drawImage(cv, -w / 2, -e / 2);
+        cv = n;
+      } else if (q.t === 'imir') {   // 0：上下を入れかえる、1：左右を入れかえる
+        n = new OffscreenCanvas(w, e); c = n.getContext('2d');
+        if (h.u8(q.s) & 1) { c.translate(w, 0); c.scale(-1, 1); } else { c.translate(0, e); c.scale(1, -1); }
+        c.drawImage(cv, 0, 0); cv = n;
+      }
+    });
+    return cv;
+  }
+  // HEIC の写真を JPEG にする（撮影情報は入っていない）。時間がかかるので、1 枚ずつ順に開き、1 度作った物は取っておく
+  var heicLine = Promise.resolve();
+  function heicJpeg(e) {
+    if (!e.jpeg) {
+      e.jpeg = heicLine.then(async function () {
+        if (!(await hevcOk())) throw noHevc();
+        var cv = await heicDraw(heicOpen(new Uint8Array(await (await fileOf(e)).arrayBuffer())));
+        return cv.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+      });
+      heicLine = e.jpeg.catch(function () { });
+      e.jpeg.catch(function () { e.jpeg = null; });
+    }
+    return e.jpeg;
+  }
+  // 画面に出すための中身（HEIC は JPEG にして渡す）
+  async function viewFile(e) {
+    var f = await fileOf(e);
+    if (e.p) return f;
+    if (isHeic(new Uint8Array(await f.slice(0, 12).arrayBuffer()))) return heicJpeg(e);
+    return e.kind === 'heic' ? new Blob([f], { type: 'image/jpeg' }) : f;
+  }
+  // HEIC の撮影情報（tiff）を、作った JPEG に入れる。絵はもう回してあるので、向きは「そのまま」に直す
+  function addExif(b, tiff, size) {
+    if (!tiff) return b;
+    var t = tiff.slice(), le = t[0] === 0x49, dv = new DataView(t.buffer);
+    function fix(off, set) {
+      if (off + 2 > t.length) return 0;
+      for (var i = 0, sub = 0, n = dv.getUint16(off, le); i < n; i++) {
+        var e = off + 2 + i * 12, tag;
+        if (e + 12 > t.length) break;
+        tag = dv.getUint16(e, le);
+        if (tag === 0x8769) sub = dv.getUint32(e + 8, le);
+        if (tag in set) { if (dv.getUint16(e + 2, le) === 3) dv.setUint16(e + 8, set[tag], le); else if (dv.getUint16(e + 2, le) === 4) dv.setUint32(e + 8, set[tag], le); }
+      }
+      return sub;
+    }
+    var sub = fix(dv.getUint32(4, le), { 0x0112: 1 });
+    if (sub) fix(sub, { 0xA002: size[0], 0xA003: size[1] });
+    var from = b[2] === 0xFF && b[3] === 0xE0 ? 4 + ((b[4] << 8) | b[5]) : 2;   // ブラウザーが付けた JFIF の頭は外し、Exif を先頭に置く
+    return cat(b.subarray(0, 2), seg(0xE1, cat(new Uint8Array([69, 120, 105, 102, 0, 0]), t)), b.subarray(from));
+  }
+
   // ---------- 写真再編集（黒板カメラの情報がない写真に、あとから入れる） ----------
   var KC_NS = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/ns/1.0/';
   var XMPH = 'http://ns.adobe.com/xap/1.0/';
@@ -1751,22 +1976,35 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var Y = t.getFullYear(), M = p2(t.getMonth() + 1), D = p2(t.getDate()), h = p2(t.getHours()), mi = p2(t.getMinutes()), se = p2(t.getSeconds());
     return { s: '' + Y + M + D + '-' + h + mi + se, show: Y + '-' + M + '-' + D + ' ' + h + ':' + mi + ':' + se, fromFile: true };
   }
+  // 写真再編集で扱う写真：決まった名前でない JPEG と、HEIC
+  function reeditList() { return S.entries.filter(function (e) { return !e.p; }).concat((S.extras || []).filter(function (x) { return x.kind === 'heic'; })); }
   async function readReedit() {
-    var bad = S.entries.filter(function (e) { return !e.p; });
-    var items = [];
+    var bad = reeditList();
+    var items = [], canHeic = null;
     for (var i = 0; i < bad.length; i++) {
       setStatus('写真の中の情報を読んでいます… ' + (i + 1) + ' / ' + bad.length);
       var e = bad[i], it = { e: e, sel: false };
       try {
         var f = await fileOf(e);
-        var r = parseJpegMeta(new Uint8Array(await f.slice(0, 262144).arrayBuffer()));
+        var r = {};
+        it.heic = isHeic(new Uint8Array(await f.slice(0, 12).arrayBuffer()));   // 名前でなく中身で見分ける（.heic の名前で、中は JPEG のことがある）
+        if (it.heic) {
+          if (canHeic === null) canHeic = await hevcOk();
+          if (!canHeic) throw noHevc();
+          var tiff = heicExif(heicOpen(new Uint8Array(await f.arrayBuffer())));
+          if (tiff) parseTiff(tiff, r);
+        } else {
+          var b = new Uint8Array(await f.slice(0, 262144).arrayBuffer());
+          if (e.kind === 'heic' && !(b[0] === 0xFF && b[1] === 0xD8)) throw new Error('写真の中身が壊れています');
+          r = parseJpegMeta(b);
+        }
         it.kc = !!(r.dwg && r.who);
         it.gps = !!r.gps;
         it.st = stampOf(r, f);
       } catch (er) { it.err = msg(er); }
       items.push(it);
     }
-    S.re = { items: items };
+    S.re = { items: items, noHevc: canHeic === false };
     render();
   }
   function reName(it) {
@@ -1778,14 +2016,15 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var ex = S.extras || [];
     if (!ex.length) return '直す写真はありません。';
     var heic = ex.filter(function (x) { return x.kind === 'heic'; }).length;
-    return '直せる写真（JPEG）はありません。' + (heic ? 'HEIC の写真 ' + heic + ' 枚' : '') + (ex.length - heic ? (heic ? 'と、' : '') + 'ほかの形の画像 ' + (ex.length - heic) + ' 枚' : '') + 'は、ここでは直せません。';
+    return (heic ? 'ここで直す写真はありません。HEIC の写真 ' + heic + ' 枚は、「写真再編集」で直せます。' : '直す写真はありません。') + (ex.length - heic ? 'ほかの形の画像（PNG など）' + (ex.length - heic) + ' 枚は、直せません。' : '');
   }
   function renderReedit(pane) {
     renderOp(pane, 'reedit');
     pane.appendChild(el('p', 'msg', 'iPhone の普通のカメラで撮った写真など、黒板カメラの情報が入っていない写真に、あとから製品番号と撮影者を入れて、「製品番号_撮影日時_撮影者.jpg」の名前にします。\n' +
+      '直す写真は、先に「' + PLACE + '」フォルダに入れておいてください。\n' +
       '撮影日時は、写真に入っている日時を使います。写真の見た目は変えません（黒板は描きません）。'));
-    if (S.heic && S.heic.length) pane.appendChild(el('p', 'msg warn', 'HEIC 形式の写真が ' + S.heic.length + ' 枚あります。HEIC はまだ扱えません。iPhone の「設定」→「カメラ」→「フォーマット」を「互換性優先」にすると、普通のカメラでも JPEG で撮れます。'));
-    var bad = S.entries.filter(function (e) { return !e.p; });
+    var bad = reeditList(), heicN = bad.filter(function (e) { return e.kind === 'heic'; }).length;
+    if (heicN) pane.appendChild(el('p', 'msg', 'HEIC（iPhone の写真の形式）の写真が ' + heicN + ' 枚あります。JPEG に作り直して、製品番号と撮影者を入れます。元の HEIC は消さずに、「' + UNUSED + '」フォルダへしまいます。'));
     if (!S.re) {
       if (!bad.length) { pane.appendChild(el('div', 'empty', noFixText())); return; }
       var b0 = el('button', 'primary', '写真を読む（' + bad.length + ' 枚）');
@@ -1797,8 +2036,9 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var kcN = S.re.items.filter(function (it) { return it.kc; }).length;
     var errN = S.re.items.filter(function (it) { return it.err; }).length;
     if (kcN) pane.appendChild(el('p', 'msg', '黒板カメラの情報が入っている写真 ' + kcN + ' 枚は、「名前の付け直し」で直せます。'));
-    if (errN) pane.appendChild(el('p', 'msg warn', '読めなかった写真が ' + errN + ' 枚あります。'));
-    if (!items.length) { pane.appendChild(el('div', 'empty', '黒板カメラの情報が入っていない写真はありません。')); return; }
+    if (S.re.noHevc) pane.appendChild(el('p', 'msg warn', 'この PC のブラウザーでは、HEIC の写真を開けません。ほかの PC の Chrome か Edge で開いてみてください。iPhone の「設定」→「カメラ」→「フォーマット」を「互換性優先」にすると、次から JPEG で撮れます。'));
+    else if (errN) pane.appendChild(el('p', 'msg warn', '読めなかった写真が ' + errN + ' 枚あります。'));
+    if (!items.length) { if (!errN) pane.appendChild(el('div', 'empty', '黒板カメラの情報が入っていない写真はありません。')); return; }
     // 入れる中身
     var form = el('div', 'reform');
     var keys = uniq(REG.map(function (r) { return r.key; }).concat(S.entries.filter(function (e) { return e.p; }).map(function (e) { return e.p.key; }).sort(nat.compare)));
@@ -1837,11 +2077,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         if (!x.isIntersecting) return;
         S.io.unobserve(x.target);
         var e = S.view[+x.target.getAttribute('data-i')];
-        fileOf(e).then(function (f) {
+        viewFile(e).then(function (f) {
           var u = URL.createObjectURL(f); S.urls.push(u);
           var img = new Image(); img.alt = e.name; img.src = u;
           x.target.textContent = ''; x.target.appendChild(img);
-        }).catch(function () { x.target.textContent = '読めません'; });
+        }).catch(function (er) { x.target.textContent = er && er.noHevc ? 'HEIC（この PC では開けません）' : '読めません'; });
       });
     }, { root: pane, rootMargin: '300px' });
     items.forEach(function (it, i) {
@@ -1878,7 +2118,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       });
       var f = S.reForm, miss = [!f.dwg.trim() && '製品番号', !f.who.trim() && '撮影者'].filter(Boolean);
       bGo.textContent = '選んだ写真に入れる（' + n + ' 枚）';
-      bGo.disabled = !n || miss.length > 0 || !S.entries.some(function (e) { return e.handle; });
+      bGo.disabled = !n || miss.length > 0 || !items.some(function (it) { return it.e.handle && it.e.dir; });
       hint.textContent = !n ? '写真を押して選んでください' : miss.length ? miss.join('と') + 'を入れてください' : '';
     }
     updateRe();
@@ -1924,29 +2164,54 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       desc + '</rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>';
     return cat(b.subarray(0, after), seg(0xE1, cat(head, enc.encode(nx))), b.subarray(after));
   }
-  async function writeReplace(e, newName, bytes) {
-    if (await exists(e.dir, newName)) throw new Error('同じ名前の写真がもうある');
-    var nh = await e.dir.getFileHandle(newName, { create: true });
+  async function writeNew(dir, newName, bytes) {
+    if (await exists(dir, newName)) throw new Error('同じ名前の写真がもうある');
+    var nh = await dir.getFileHandle(newName, { create: true });
     try {
       var w = await nh.createWritable();
       await w.write(bytes);
       await w.close();
       var nf = await nh.getFile();
       if (nf.size !== bytes.length) throw new Error('書いた写真の大きさが合いません');
-    } catch (er) { try { await e.dir.removeEntry(newName); } catch (x) { } throw er; }
+    } catch (er) { try { await dir.removeEntry(newName); } catch (x) { } throw er; }
+  }
+  async function writeReplace(e, newName, bytes) {
+    await writeNew(e.dir, newName, bytes);
     await e.dir.removeEntry(e.name);
+  }
+  // 同じ名前があれば「IMG_0001 (2).heic」のように番号を付ける（別の iPhone の写真が、同じ名前のことがある）
+  async function freeName(dir, name) {
+    var m = /^(.*?)(\.[^.]*)?$/.exec(name), n = 1, nm = name;
+    while (await exists(dir, nm)) nm = m[1] + ' (' + (++n) + ')' + (m[2] || '');
+    return nm;
+  }
+  // HEIC を直す：JPEG を新しく書いてから、元の HEIC を「不使用写真」フォルダへしまう。しまえなかったら、書いた JPEG を消して元のままにする
+  async function heicReplace(e, newName, v) {
+    if (await exists(e.dir, newName)) throw new Error('同じ名前の写真がもうある');
+    var h = heicOpen(new Uint8Array(await (await e.handle.getFile()).arrayBuffer()));
+    var jpg = new Uint8Array(await (await heicJpeg(e)).arrayBuffer());
+    var bytes = addKcXmp(addExif(jpg, heicExif(h), heicSize(h)), v);
+    (await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))).close();   // 作った JPEG が開けることを確かめてから書く
+    var d = await S.dest.getDirectoryHandle(UNUSED, { create: true }), keep = await freeName(d, e.name);
+    await writeNew(e.dir, newName, bytes);
+    try { await moveFile(e, d, keep); }
+    catch (er) { try { await e.dir.removeEntry(newName); } catch (x) { } throw er; }
+    return { dir: d, name: keep, size: bytes.length };
   }
   async function doReedit() {
     var f = S.reForm, dwg = f.dwg.trim(), who = f.who.trim(), job = f.job.trim();
     var sel = S.re.items.filter(function (it) { return it.sel && !it.kc && !it.err && it.e.handle && it.e.dir; });
     if (!sel.length || !dwg || !who) return;
+    var heicN = sel.filter(function (it) { return it.heic; }).length;
     if (!window.confirm(sel.length + ' 枚の写真に、次の内容を入れて、名前を付け直します。よろしいですか？\n\n' +
       '製品番号：' + dwg + '\n撮影者：' + who + '\n工事名称：' + (job || '（入れない）') +
+      (heicN ? '\n\nHEIC の写真 ' + heicN + ' 枚は、JPEG に作り直します。元の HEIC は消さずに、「' + UNUSED + '」フォルダへしまいます。' : '') +
       '\n\n写真の見た目と、もとから入っている撮影日時・位置などはそのままです。あとで「元に戻す」で戻せます。')) return;
     if (!(await askWrite(sel.map(function (it) { return it.e; })))) return;
     lsSet('job', job);
     var when = new Date().toISOString(), seen = {};
     var op = newOp('reedit', '写真再編集（製品番号 ' + dwg + '・撮影者 ' + who + '・工事名称 ' + (job || 'なし') + '）');
+    if (heicN) op.madeDirs = [UNUSED];   // 元に戻して空になったら、フォルダも消す（空でなければ消えない）
     for (var i = 0; i < sel.length; i++) {
       setStatus('写真再編集しています… ' + (i + 1) + ' / ' + sel.length);
       var it = sel[i], nm = reName(it), k = dirKey(it.e) + '\u0000' + nm.toLowerCase();
@@ -1954,8 +2219,9 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       try {
         if (seen[k]) throw new Error('同じ名前になる写真がほかにもある');
         seen[k] = 1;
-        var bytes = new Uint8Array(await (await it.e.handle.getFile()).arrayBuffer());
-        await writeReplace(it.e, nm, addKcXmp(bytes, { dwg: dwg, who: who, job: job, when: when }));
+        var v = { dwg: dwg, who: who, job: job, when: when };
+        if (it.heic) rec.heic = await heicReplace(it.e, nm, v);
+        else await writeReplace(it.e, nm, addKcXmp(new Uint8Array(await (await it.e.handle.getFile()).arrayBuffer()), v));
         rec.ok = true;
       } catch (er) { rec.err = msg(er); }
       op.items.push(rec);
@@ -2347,7 +2613,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
         var h = await x.toDir.getFileHandle(x.toName);
         var cur = { handle: h, dir: x.toDir, name: x.toName };
         if (x.loose) { await x.toDir.removeEntry(x.toName); x.loose.file = null; S.loose.push(x.loose); }   // コピーを消して、選んだ写真に戻す
-        else if (op.kind === 'reedit') {
+        else if (x.heic) {   // しまった HEIC を元の場所へ戻してから、作った JPEG を消す
+          if ((await h.getFile()).size !== x.heic.size) throw new Error('写真が、あとから変わっています');
+          await moveFile({ handle: await x.heic.dir.getFileHandle(x.heic.name), dir: x.heic.dir, name: x.heic.name }, x.fromDir, x.fromName);
+          await x.toDir.removeEntry(x.toName);
+        } else if (op.kind === 'reedit') {
           var bytes = new Uint8Array(await (await h.getFile()).arrayBuffer());
           await writeReplace(cur, x.fromName, removeKcXmp(bytes));
         } else {
@@ -2357,7 +2627,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       } catch (er) { x.undoErr = er && er.name === 'NotFoundError' ? '写真がもうその場所にありません' : msg(er); op.undoErr = true; }
     }
     // 移すときに新しく作ったフォルダは、空になっていれば消す
-    if (op.kind === 'move' && op.madeDirs && S.dest) {
+    if (op.madeDirs && S.dest) {
       for (var j = 0; j < op.madeDirs.length; j++) { try { await S.dest.removeEntry(op.madeDirs[j]); } catch (er) { } }
     }
     op.open = true;
@@ -2374,7 +2644,8 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     S.vi = i;
     var e = L[i];
     try {
-      var f = await fileOf(e);
+      var f = await viewFile(e);
+      if (S.vlist !== L || S.vi !== i) return;   // 開くのを待っている間に、閉じた・ほかの写真へ進んだとき
       if (S.vUrl) URL.revokeObjectURL(S.vUrl);
       S.vUrl = URL.createObjectURL(f);
       $('vImg').src = S.vUrl;
@@ -2496,7 +2767,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var u = 'https://pitihakase.github.io/pichi-apps/kokuban-cam/shukei.html';
     (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { $('copyMsg').textContent = 'コピーしました'; }, function () { $('copyMsg').textContent = '長押しでコピーしてください'; });
   });
-  if (location.hash === '#selftest') window.__shukei = { useRoot: useRoot, useDest: useDest, state: S };
+  if (location.hash === '#selftest') window.__shukei = { useRoot: useRoot, useDest: useDest, state: S, heicOpen: heicOpen, heicDraw: heicDraw };
   render();
 })();
 </script>
