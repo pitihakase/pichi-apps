@@ -256,7 +256,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.37';
+  var VERSION = '0.38';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -359,10 +359,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   };
   // 検査項目と、その中の撮る内容。黒板カメラ（index.html）と同じ物を内蔵している。直すときは、両方を同じ中身にする
   // [黒板に出す名前, 写真の名前に入っている短い名前, 撮る内容の一覧]
+  // 並びは、現場で検査をする順にする。配筋検査が先、型枠検査があと（博士の指示）
   var INSPECTIONS = [
-    ['型枠検査', '型枠検査', ['型枠寸法精度', '清掃状況', '剥離剤塗布状況']],
     ['配筋検査(柱)', '配筋検査', ['主筋の鋼種、径、本数は合っているか', '主筋の位置、突出長は合っているか', '帯筋の鋼種、径、本数は合っているか',
       '帯筋本数、位置、ピッチは合っているか', 'スプライススリーブの種類、直径、および本数', 'スプライススリーブの位置および主鉄筋の挿入状況']],
+    ['型枠検査', '型枠検査', ['型枠寸法精度', '清掃状況', '剥離剤塗布状況']],
     ['打設前検査(柱)', '打設前検査', ['鉄筋コンクリート付着状況', '製品状態', 'かぶり厚さ確認', 'リンクジョイントの径・位置・本数', '打込金物の種類・数・個数', '打設天端位置']],
     ['製品検査', '製品検査', ['製品名・製造年月日・製造番号', '製品形状', '打込金物種類・数量・取付状態', 'インサート箇所', '仕上げ種類および程度', 'ひび割れ、欠損',
       'ピンホール', '主筋位置・突出状況', '継手位置・配筋状態', '注排出口の数、閉塞状況', 'リンクジョイントの径・位置・数量', '清掃状況']]
@@ -1153,7 +1154,9 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
   // 一覧表
   var COLS = [['name', '名前'], ['key', '製品番号'], ['insp', '検査'], ['used', '使用'], ['dt', '撮影日時'], ['who', '撮影者'], ['loc', '場所']];
-  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'insp' ? e.p.insp : c === 'used' ? (e.p.used ? '使用' : '') : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
+  // 一覧表を「検査」で並べるときの順。INSPECTIONS の並び（字の順にしない）。一覧にない検査は、そのあと
+  function inspRank(e) { var q = inspOf(e); return q ? q.k + '-' + q.i : e.p.insp ? '99-' + e.p.insp : ''; }
+  function sortVal(e, c) { return c === 'name' ? e.name : c === 'key' ? e.p.key : c === 'insp' ? inspRank(e) : c === 'used' ? (e.p.used ? '使用' : '') : c === 'dt' ? e.p.stamp : c === 'who' ? e.p.who : e.loc; }
   function renderList(pane) {
     var list = filtered(false).slice();
     var c = S.sort.col, dsc = S.sort.desc ? -1 : 1;

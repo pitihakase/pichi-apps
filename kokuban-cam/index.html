@@ -292,7 +292,7 @@ button.primary:active{background:var(--blue-d)}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.8.12';
+  var VERSION = '0.8.13';
   var SOFTWARE = 'kokuban-cam ' + VERSION;
   // iPhone・iPad かどうか。写真の残し方が違う。
   // iPhone 以外（Android）：確認画面の「スマホに保存」で、スマホの「ダウンロード」フォルダにファイルで残す。これが本番の記録。
@@ -364,10 +364,11 @@ button.primary:active{background:var(--blue-d)}
 
   // ---------- 検査項目と、その中の撮る内容 ----------
   // [黒板に出す名前, 写真の名前に入れる短い名前, 撮る内容の一覧]
+  // 並びは、現場で検査をする順にする。配筋検査が先、型枠検査があと（博士の指示）
   var INSPECTIONS = [
-    ['型枠検査', '型枠検査', ['型枠寸法精度', '清掃状況', '剥離剤塗布状況']],
     ['配筋検査(柱)', '配筋検査', ['主筋の鋼種、径、本数は合っているか', '主筋の位置、突出長は合っているか', '帯筋の鋼種、径、本数は合っているか',
       '帯筋本数、位置、ピッチは合っているか', 'スプライススリーブの種類、直径、および本数', 'スプライススリーブの位置および主鉄筋の挿入状況']],
+    ['型枠検査', '型枠検査', ['型枠寸法精度', '清掃状況', '剥離剤塗布状況']],
     ['打設前検査(柱)', '打設前検査', ['鉄筋コンクリート付着状況', '製品状態', 'かぶり厚さ確認', 'リンクジョイントの径・位置・本数', '打込金物の種類・数・個数', '打設天端位置']],
     ['製品検査', '製品検査', ['製品名・製造年月日・製造番号', '製品形状', '打込金物種類・数量・取付状態', 'インサート箇所', '仕上げ種類および程度', 'ひび割れ、欠損',
       'ピンホール', '主筋位置・突出状況', '継手位置・配筋状態', '注排出口の数、閉塞状況', 'リンクジョイントの径・位置・数量', '清掃状況']]
@@ -375,11 +376,13 @@ button.primary:active{background:var(--blue-d)}
   var INSP_ALL = INSPECTIONS.reduce(function (n, g) { return n + g[2].length; }, 0);   // 検査の内容の数（全部で何件）
   function inspCode(k, i) { return INSPECTIONS[k][1] + '-' + (i + 1); }
   // 前に選んだ検査を読みもどす。選んだときと同じ製品のときだけ（別の製品の検査で撮ってしまわないため）
+  // 覚えるのは、何番目かの数ではなく「配筋検査-3」の形。数で覚えると、INSPECTIONS の並びを変えたときに別の検査になる（0.8.12 までの数の形は読まず、選び直してもらう）
   function restoreInsp() {
-    var m = /^(\d+),(\d+)$/.exec(store.get('insp', ''));
-    if (!m || !INSPECTIONS[+m[1]] || !INSPECTIONS[+m[1]][2][+m[2]]) return;
-    inspTab = +m[1];
-    if (state.d && store.get('inspFor', '') === dkey(state.d)) { state.k = +m[1]; state.i = +m[2]; }
+    var c = store.get('insp', ''), k = -1, i = -1;
+    INSPECTIONS.forEach(function (g, gk) { g[2].forEach(function (x, gi) { if (inspCode(gk, gi) === c) { k = gk; i = gi; } }); });
+    if (k < 0) return;
+    inspTab = k;
+    if (state.d && store.get('inspFor', '') === dkey(state.d)) { state.k = k; state.i = i; }
   }
   // 製品を替えたら、検査も選び直す。項目の見出しは、前に開いていた所のままにする
   function setProduct(d) {
@@ -415,7 +418,7 @@ button.primary:active{background:var(--blue-d)}
   }
   function setInsp(k, i) {
     state.k = k; state.i = i;
-    store.set('insp', k + ',' + i); store.set('inspFor', dkey(state.d));
+    store.set('insp', inspCode(k, i)); store.set('inspFor', dkey(state.d));
     $('sheetInsp').classList.remove('open');
     refreshInfo();
   }
