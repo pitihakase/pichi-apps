@@ -33,7 +33,20 @@ header .folder{color:var(--muted)}
 header .note{margin-left:auto;color:var(--muted);font-size:12px}
 .filters{display:flex;gap:12px;align-items:center;padding:10px 20px;background:var(--panel);border-bottom:1px solid var(--hair);flex-wrap:wrap}
 .filters input,.filters select{border:1px solid var(--line);border-radius:4px;padding:6px 10px;background:#fff}
-#statusbar{height:30px;line-height:30px;padding:0 20px;background:var(--bg);border-bottom:1px solid var(--hair);color:var(--text);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.filters select.act,.filters input.act{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue);color:var(--blue-d);font-weight:700}
+.filters select option{color:var(--ink);font-weight:400}
+.filters button.act{border-color:var(--blue);color:var(--blue-d);font-weight:700}
+#fNote{font-size:13px;color:var(--blue-d);font-weight:700}
+/* 知らせの行：左に知らせ、右に最近見た製品 */
+#statusbar{display:flex;align-items:center;gap:20px;min-height:36px;padding:0 20px;background:var(--bg);border-bottom:1px solid var(--hair);color:var(--text);font-size:13px;flex:none}
+#status{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recent{flex:none;display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;white-space:nowrap}
+#recent button{padding:3px 9px;font-size:13px;line-height:20px;color:var(--ink)}
+#recent button small{font-size:11px;color:var(--muted);margin-left:6px}
+#recent button.on{background:var(--blue-l);border-color:var(--blue);color:var(--blue);font-weight:700}
+#recent button.on small{color:var(--blue);font-weight:400}
+@media (max-width:1450px){#recent button small{display:none}}
+@media (max-width:1150px){#statusbar{flex-wrap:wrap;gap:4px 20px;padding:4px 20px}#status{flex-basis:100%}}
 header .folder{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 header .note{flex:none}
 header{flex-wrap:wrap;row-gap:8px}
@@ -204,12 +217,15 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 
 <div class="filters" id="filters" hidden>
   <input id="fSei" type="search" autocomplete="off" aria-label="製品番号で探す" placeholder="製品番号で探す（図面の C6 などでも探せます）">
+  <label>並び順 <select id="fSort"><option value="asc">番号の昇順</option><option value="desc">番号の降順</option><option value="new">新しく撮った順</option></select></label>
+  <label>写真 <select id="fPhoto"><option value="">すべて</option><option value="any">写真あり</option><option value="none">写真なし</option><option value="part">途中</option><option value="full">全部そろった</option><option value="unused">使用がまだ</option></select></label>
   <label>日付 <select id="fDate"><option value="">すべて</option></select></label>
   <label>撮影者 <select id="fWho"><option value="">すべて</option></select></label>
   <button id="btnClear" type="button">絞り込みを消す</button>
+  <span id="fNote"></span>
 </div>
 
-<div id="statusbar"><span id="status"></span></div>
+<div id="statusbar"><span id="status"></span><span id="recent" hidden></span></div>
 
 <div id="mobile" role="dialog" aria-modal="true">
   <h2>このページはパソコン用です</h2>
@@ -240,7 +256,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
 <script>
 'use strict';
 (function () {
-  var VERSION = '0.35';
+  var VERSION = '0.36';
   var $ = function (id) { return document.getElementById(id); };
   $('ver').textContent = VERSION;
   $('ver2').textContent = '試作 ' + VERSION;
@@ -605,15 +621,111 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
 
   // ---------- 絞り込み ----------
-  function filtered(ignoreKey) {
+  // 日付と撮影者（anyNo が true でなければ、製品番号も）に当てはまる写真
+  function matched(anyNo) {
     var d = $('fDate').value, w = $('fWho').value;
     return S.entries.filter(function (e) {
       if (!e.p) return false;
-      if (!hit(e.p.key)) return false;
+      if (!anyNo && !hit(e.p.key)) return false;
       if (d && e.p.date !== d) return false;
       if (w && e.p.who !== w) return false;
-      if (!ignoreKey && S.key && e.p.key !== S.key) return false;
       return true;
+    });
+  }
+  // 画面に出す写真。「写真」の欄は、製品ごとに当てはめる。選んでいる製品の写真は、「写真」の欄では隠さない（見ている途中で消えないように）
+  function filtered(ignoreKey) {
+    var list = matched();
+    if (!ignoreKey && S.key) return list.filter(function (e) { return e.p.key === S.key; });
+    if (!$('fPhoto').value) return list;
+    var g = groupBy(list), ok = {};
+    Object.keys(g).forEach(function (k) { ok[k] = photoOk(g[k]); });
+    return list.filter(function (e) { return ok[e.p.key]; });
+  }
+  // 「写真」の欄で選んだ条件に、製品の写真 a が当てはまるか
+  function photoOk(a) {
+    var v = $('fPhoto').value;
+    if (!v) return true;
+    if (v === 'none') return !a.length;
+    if (!a.length) return false;
+    if (v === 'part') return itemsOf(a) < INSP_ALL;
+    if (v === 'full') return itemsOf(a) === INSP_ALL;
+    if (v === 'unused') return needUse(a);
+    return true;
+  }
+  // 写真はあるのに、報告に使う写真を決めていない検査の内容が、残っているか
+  function needUse(a) {
+    var m = {};
+    a.forEach(function (e) { var q = inspOf(e), k; if (q) { k = q.k + ',' + q.i; m[k] = m[k] || e.p.used; } });
+    return Object.keys(m).some(function (k) { return !m[k]; });
+  }
+  // 製品番号を、「並び順」の欄で選んだ順に並べる。g は製品番号ごとの写真
+  function orderKeys(keys, g) {
+    var v = $('fSort').value, last = {};
+    keys = keys.slice().sort(nat.compare);
+    if (v === 'desc') keys.reverse();
+    if (v === 'new') {   // 最後に撮った日時が新しい順。写真のない製品は、そのあとに番号の昇順
+      keys.forEach(function (k) { last[k] = (g[k] || []).reduce(function (m, e) { return e.p.stamp > m ? e.p.stamp : m; }, ''); });
+      keys.sort(function (a, b) { return last[a] < last[b] ? 1 : last[a] > last[b] ? -1 : 0; });
+    }
+    return keys;
+  }
+  // 左の一覧に出す製品。reg：カメラに登録した製品、rest：登録にない番号
+  function keysNow() {
+    var g = groupBy(matched());
+    function show(k) { return k === S.key || photoOk(g[k] || []); }
+    var reg = REG.map(function (r) { return r.key; }).filter(function (k) { return hit(k) && show(k); });
+    var rest = Object.keys(g).filter(function (k) { return !REGMAP[fold(k)] && show(k); });
+    if (S.key && S.key !== '#other' && !REGMAP[fold(S.key)] && !g[S.key]) rest.push(S.key);
+    return { g: g, reg: orderKeys(reg, g), rest: orderKeys(rest, g) };
+  }
+  // 絞り込んでいる欄を青くし、どれだけに絞っているかを出す（絞り込んだのを忘れて、写真が消えたと思わないように）
+  function renderFilters(ks, counting) {
+    var on = { fSei: !!query(), fPhoto: !!$('fPhoto').value, fDate: !!$('fDate').value, fWho: !!$('fWho').value };
+    var any = on.fSei || on.fPhoto || on.fDate || on.fWho;
+    Object.keys(on).forEach(function (id) { $(id).classList.toggle('act', on[id]); });
+    $('fSort').classList.toggle('act', $('fSort').value !== 'asc');
+    $('btnClear').classList.toggle('act', any);
+    var good = S.entries.filter(function (e) { return e.p; });
+    var total = REG.length + uniq(good.map(function (e) { return e.p.key; })).filter(function (k) { return !REGMAP[fold(k)]; }).length;
+    var n = ks.reg.length + ks.rest.length;
+    $('fNote').textContent = !any ? '' : (on.fSei || on.fPhoto) && !counting ? '製品 ' + total + ' のうち ' + n + ' を出しています' : '写真 ' + good.length + ' 枚のうち ' + filtered(true).length + ' 枚を出しています';
+  }
+  // ---------- 最近見た製品（5 つまで。この PC のブラウザーが覚える） ----------
+  var RECENT_MAX = 5;
+  // 新しく見た製品を左に入れ、いちばん長く見ていない物を外す。もう並んでいる製品は、場所を動かさない（押し間違えないように）
+  function remember(k) {
+    var now = Date.now(), x = S.recent.filter(function (r) { return r.k === k; })[0];
+    if (x) x.t = now;
+    else {
+      if (S.recent.length >= RECENT_MAX) {
+        var old = S.recent.reduce(function (m, r) { return r.t < m.t ? r : m; });
+        S.recent = S.recent.filter(function (r) { return r !== old; });
+      }
+      S.recent.unshift({ k: k, t: now });
+    }
+    lsSet('recent', JSON.stringify(S.recent));
+  }
+  function loadRecent() {
+    try { return JSON.parse(lsGet('recent', '[]')).filter(function (r) { return r && typeof r.k === 'string' && typeof r.t === 'number'; }).slice(0, RECENT_MAX); } catch (e) { return []; }
+  }
+  function renderRecent(show) {
+    var box = $('recent'), g = groupBy(matched(true));
+    var list = S.recent.filter(function (r) { return REGMAP[fold(r.k)] || S.entries.some(function (e) { return e.p && e.p.key === r.k; }); });
+    box.textContent = '';
+    box.hidden = !show || !list.length;
+    if (box.hidden) return;
+    box.appendChild(el('span', '', '最近見た製品：'));
+    list.forEach(function (r) {
+      var b = el('button', S.key === r.k && S.tab === 'photos' ? 'on' : '', r.k); b.type = 'button';
+      b.appendChild(el('small', '', itemsText(g[r.k] || [])));
+      b.addEventListener('click', function () {
+        if (!hit(r.k)) $('fSei').value = '';   // 探している番号と合わない製品を押したら、番号で探すのをやめる
+        if (S.key !== r.k) S.insp = -1;
+        S.key = r.k; S.tab = 'photos'; render();
+        var on = document.querySelector('#keys .krow.on');
+        if (on) on.scrollIntoView({ block: 'nearest' });
+      });
+      box.appendChild(b);
     });
   }
   function groupBy(list) {
@@ -623,7 +735,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
 
   // ---------- 表示 ----------
-  function setStatus(t) { $('status').textContent = t; }
+  function setStatus(t) { $('status').textContent = $('status').title = t; }
   function msg(e) { return (e && (e.message || e.name)) || 'エラー'; }
   function freeUrls() {
     S.urls.forEach(function (u) { URL.revokeObjectURL(u); });
@@ -639,7 +751,11 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var fixing = S.tab === 'fix' || S.tab === 'reedit', counting = S.tab === 'sum' || S.tab === 'gantt';
     $('filters').hidden = !live || fixing;
     $('keys').hidden = !live || fixing || counting;
-    renderKeys();
+    if (live && S.tab === 'photos' && S.key && S.key !== '#other') remember(S.key);
+    var ks = keysNow();
+    renderKeys(ks);
+    renderFilters(ks, counting);
+    renderRecent(live && !fixing);
     Array.prototype.forEach.call(document.querySelectorAll('#nav button[data-t]'), function (b) { b.disabled = !live; b.classList.toggle('on', live && b.getAttribute('data-t') === S.tab); });
     freeUrls();
     S.marks = [];
@@ -731,10 +847,9 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     pane.appendChild(d);
   }
   function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; if (cls === 'empty') x.style.whiteSpace = 'pre-line'; return x; }
-  function renderKeys() {
-    var box = $('keys');
+  function renderKeys(ks) {
+    var box = $('keys'), g = ks.g, reg = ks.reg, rest = ks.rest;
     box.textContent = '';
-    var list = filtered(true), g = groupBy(list);
     var row = function (label, n, key, z, text) {
       var r = el('div', 'krow' + (S.key === key ? ' on' : '') + (n ? '' : ' zero'));
       var l = el('span', '', label);
@@ -744,16 +859,13 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
       r.addEventListener('click', function () { S.key = key; S.insp = -1; render(); });
       box.appendChild(r);
     };
-    row('すべて', list.length, '');
-    var reg = REG.filter(function (r) { return hit(r.key); });
-    var rest = Object.keys(g).filter(function (k) { return !REGMAP[fold(k)]; }).sort(nat.compare);
+    row('すべて', filtered(true).length, '');
     if (reg.length) box.appendChild(el('div', 'khead', 'カメラに登録した製品'));
     // 製品の行は、枚数ではなく、検査の内容が何件そろっているかを出す（博士の指示）
-    reg.forEach(function (r) { var a = g[r.key] || []; row(r.key, a.length, r.key, r.z, itemsText(a)); });
-    if (S.key && S.key !== '#other' && !REGMAP[fold(S.key)] && !g[S.key]) rest.push(S.key);
+    reg.forEach(function (k) { var a = g[k] || []; row(k, a.length, k, zumenOf(k), itemsText(a)); });
     if (rest.length) box.appendChild(el('div', 'khead', REG.length ? 'カメラの一覧にない番号' : '製品番号'));
     rest.forEach(function (k) { var a = g[k] || []; row(k, a.length, k, '', itemsText(a)); });
-    if (!reg.length && !rest.length) box.appendChild(el('div', 'khead', '当てはまる製品番号がありません'));
+    if (!reg.length && !rest.length) box.appendChild(el('div', 'khead', '当てはまる製品がありません'));
     var on = otherList().length;
     if (on || S.key === '#other') { box.appendChild(el('div', 'khead', 'そのほか')); row('製品番号が分からない写真', on, '#other'); }
   }
@@ -950,10 +1062,10 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     pane.appendChild(el('p', 'msg', folderSummary() + '\n左の製品番号を押すと、検査項目ごとの写真が出ます。'));
     if (!list.length && !others.length) {
       var none = !S.entries.some(function (e) { return e.p; });
-      pane.appendChild(el('div', 'empty', none ? 'このフォルダに、黒板カメラで撮った写真はありません。\n黒板カメラの写真の名前が変わってしまったときは、「直す」の「名前の付け直し」で戻せます。' : '当てはまる写真がありません'));
+      pane.appendChild(el('div', 'empty', none ? 'このフォルダに、黒板カメラで撮った写真はありません。\n黒板カメラの写真の名前が変わってしまったときは、「直す」の「名前の付け直し」で戻せます。' : noPhotoText()));
       return;
     }
-    var g = groupBy(list), keys = Object.keys(g).sort(nat.compare);
+    var g = groupBy(list), keys = orderKeys(Object.keys(g), g);
     S.view = [];
     S.io = new IntersectionObserver(function (items) {
       items.forEach(function (it) {
@@ -1047,7 +1159,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     var list = filtered(false).slice();
     var c = S.sort.col, dsc = S.sort.desc ? -1 : 1;
     list.sort(function (a, b) { return nat.compare(sortVal(a, c), sortVal(b, c)) * dsc; });
-    if (!list.length) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    if (!list.length) { pane.appendChild(el('div', 'empty', noPhotoText())); return; }
     csvBar(pane, 'この一覧表を CSV で出す', csvList);
     pane.appendChild(el('p', 'msg', list.length + ' 枚。見出しを押すと並べ替えます。行を押すと写真が出ます。'));
     var t = el('table'), tr = el('tr');
@@ -1074,7 +1186,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function sumData() {
     var list = filtered(true);
     var whos = uniq(list.map(function (e) { return e.p.who; })).sort(nat.compare);
-    var g = groupBy(list), keys = Object.keys(g).sort(nat.compare);
+    var g = groupBy(list), keys = orderKeys(Object.keys(g), g);
     var rows = keys.map(function (k) {
       var es = g[k], by = {};
       es.forEach(function (e) { by[e.p.who] = (by[e.p.who] || 0) + 1; });
@@ -1087,7 +1199,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   }
   function renderSum(pane) {
     var s = sumData();
-    if (!s.total) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    if (!s.total) { pane.appendChild(el('div', 'empty', noPhotoText())); return; }
     csvBar(pane, '製品ごとの枚数を CSV で出す', csvSum);
     pane.appendChild(el('p', 'msg', '写真 ' + s.total + ' 枚の集計です。行を押すと、その製品の写真を出します。' + (filterNote() ? '\n' + filterNote() : '')));
     pane.appendChild(el('h2', '', '製品ごとの枚数'));
@@ -1134,7 +1246,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
   function ganttData() {
     var list = filtered(true);
     if (!list.length) return null;
-    var g = groupBy(list), keys = Object.keys(g).sort(nat.compare), perDay = {};
+    var g = groupBy(list), keys = orderKeys(Object.keys(g), g), perDay = {};
     var rows = keys.map(function (k) {
       var by = {};
       g[k].forEach(function (e) { var n = dnum(e.p.date); by[n] = (by[n] || 0) + 1; perDay[n] = (perDay[n] || 0) + 1; });
@@ -1148,16 +1260,21 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     if (capped) start = end - 400;
     return { rows: rows, start: start, end: end, today: today, capped: capped, total: list.length, perDay: perDay };
   }
+  function photoText() { var s = $('fPhoto'); return s.value ? s.options[s.selectedIndex].textContent : ''; }
+  function noPhotoText() {
+    return $('fPhoto').value === 'none' ? '「写真なし」を選んでいるので、ここに出す写真はありません。\n写真のない製品は、左の一覧に出ます。' + (S.tab === 'sum' || S.tab === 'gantt' ? '（「← 写真の集計へ戻る」を押すと、左の一覧が見えます）' : '') : '当てはまる写真がありません';
+  }
   function filterNote() {
     var t = [];
     if (query()) t.push('製品番号「' + $('fSei').value.trim() + '」');
+    if (photoText()) t.push('写真「' + photoText() + '」');
     if ($('fDate').value) t.push('日付 ' + $('fDate').value);
     if ($('fWho').value) t.push('撮影者 ' + $('fWho').value);
     return t.length ? '絞り込み：' + t.join('、') : '';
   }
   function renderGantt(pane) {
     var G = ganttData();
-    if (!G) { pane.appendChild(el('div', 'empty', '当てはまる写真がありません')); return; }
+    if (!G) { pane.appendChild(el('div', 'empty', noPhotoText())); return; }
     var bar = el('div', 'bar');
     var bx = el('button', 'primary', '実績工程表を Excel で出す');
     bx.type = 'button'; bx.addEventListener('click', excelGantt);
@@ -2143,6 +2260,7 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     else if (S.key) t.push('製品 ' + S.key + ' だけ');
     var q = $('fSei').value.trim(), d = $('fDate').value, w = $('fWho').value;
     if (q) t.push('製品番号を「' + q + '」で探した写真だけ');
+    if (photoText() && !S.key) t.push('写真が「' + photoText() + '」の製品だけ');
     if (d) t.push(d + ' に撮った写真だけ');
     if (w) t.push('撮影者 ' + w + ' だけ');
     return t.length ? t.join('・') : '絞り込みなし（出ている写真すべて）';
@@ -2330,7 +2448,15 @@ table.gantt{border-collapse:separate;border-spacing:0;width:auto}
     if (S.key && query() && (S.key === '#other' || !hit(S.key))) S.key = '';   // 探している番号と合わない製品は、選ぶのをやめる
     render();
   });
-  $('btnClear').addEventListener('click', function () { $('fSei').value = ''; $('fDate').value = ''; $('fWho').value = ''; S.key = ''; render(); });
+  $('fPhoto').addEventListener('change', function () {
+    if (S.key && S.key !== '#other' && !photoOk(matched().filter(function (e) { return e.p.key === S.key; }))) S.key = '';   // 選んだ条件に合わない製品は、選ぶのをやめる
+    render(); $('keys').scrollTop = 0;
+  });
+  $('fSort').value = lsGet('sort', 'asc');
+  if (!$('fSort').value) $('fSort').value = 'asc';
+  $('fSort').addEventListener('change', function () { lsSet('sort', this.value); render(); $('keys').scrollTop = 0; });
+  S.recent = loadRecent();
+  $('btnClear').addEventListener('click', function () { $('fSei').value = ''; $('fPhoto').value = ''; $('fDate').value = ''; $('fWho').value = ''; S.key = ''; render(); });
   Array.prototype.forEach.call(document.querySelectorAll('#nav button[data-t]'), function (b) {
     b.addEventListener('click', function () { S.tab = S.tab === b.getAttribute('data-t') ? 'photos' : b.getAttribute('data-t'); render(); });
   });
