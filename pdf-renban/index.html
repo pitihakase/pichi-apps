@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF 連番複製</title>
+<!--
+  PDF 連番複製：PDF の決めた場所の文字を、連番に変えて複製する。
+  - PDF は、このブラウザーの中だけで扱う。どこにも送らない。
+  - 番号の変え方：囲んだ所を白く塗り、その上に新しい番号を書く（元の番号が文字でも絵でも同じに動く）。
+    新しい番号は、絵にして貼る（日本語の字を PDF に埋めこむ手間をなくすため）。
+  - 元のページは 1 回だけ埋めこんで使い回す（複製しても、ファイルが枚数ぶん大きくならない）。
+  - 使う部品：pdf.js（画面に出す）、pdf-lib（PDF を作る）。どちらも CDN から読む。
+-->
+<style>
+  :root { --ink:#1f2933; --sub:#52606d; --line:#cbd2d9; --bg:#f5f7fa; --card:#fff; --main:#0b6e99; --warn:#b45309; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif; color:var(--ink); background:var(--bg); font-size:16px; line-height:1.6; }
+  header { padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; }
+  header small { color:var(--sub); }
+  main { display:grid; grid-template-columns:340px 1fr; gap:16px; padding:16px 20px; align-items:start; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .card h2 { font-size:16px; margin:0 0 8px; }
+  .step { display:inline-block; width:24px; height:24px; line-height:24px; text-align:center; border-radius:50%; background:var(--main); color:#fff; font-size:14px; margin-right:6px; }
+  label { display:block; font-size:14px; color:var(--sub); margin-top:8px; }
+  input[type=text], input[type=number], select { width:100%; padding:8px 10px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  button { font:inherit; padding:9px 14px; border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  button.main { background:var(--main); border-color:var(--main); color:#fff; font-weight:700; width:100%; padding:12px; font-size:17px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .note { font-size:13px; color:var(--sub); margin:6px 0 0; }
+  .warn { color:var(--warn); font-size:14px; margin:8px 0 0; min-height:1.4em; }
+  .boxes { list-style:none; padding:0; margin:8px 0 0; }
+  .boxes li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; font-size:14px; }
+  .boxes button { padding:3px 10px; }
+  #stage { position:relative; display:inline-block; max-width:100%; line-height:0; border:1px solid var(--line); background:#fff; touch-action:none; }
+  #stage canvas { max-width:100%; height:auto; display:block; }
+  #over { position:absolute; left:0; top:0; width:100%; height:100%; cursor:crosshair; }
+  #empty { padding:60px 20px; text-align:center; color:var(--sub); border:2px dashed var(--line); border-radius:10px; background:#fff; }
+  .pager { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .hide { display:none !important; }
+  .check { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:15px; color:var(--ink); }
+  .check input { width:18px; height:18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PDF 連番複製</h1>
+  <small>PDF の決めた場所の文字を、連番に変えて複製します。PDF はこのパソコンの中だけで扱い、どこにも送りません。　版 <span id="ver"></span></small>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2><span class="step">1</span>元の PDF を選ぶ</h2>
+      <input type="file" id="file" accept="application/pdf,.pdf">
+      <p class="note" id="fileInfo"></p>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">2</span>変える場所を囲む</h2>
+      <p class="note">右の図の上で、変えたい文字を、マウスで四角く囲みます。何か所でも囲めます。囲んだ所は白く塗られ、新しい番号が入ります。</p>
+      <ul class="boxes" id="boxList"></ul>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">3</span>連番の決まり</h2>
+      <label for="prefix">頭に付ける文字（無ければ空のまま）</label>
+      <input type="text" id="prefix" value="">
+      <div class="row3">
+        <div><label for="start">始まりの番号</label><input type="number" id="start" value="2" min="0" step="1"></div>
+        <div><label for="end">終わりの番号</label><input type="number" id="end" value="10" min="0" step="1"></div>
+        <div><label for="digits">けた数</label><input type="number" id="digits" value="3" min="1" max="10" step="1"></div>
+      </div>
+      <label for="suffix">後ろに付ける文字（無ければ空のまま）</label>
+      <input type="text" id="suffix" value="">
+      <p class="note">できる番号：<b id="sample"></b></p>
+      <div class="row">
+        <div><label for="font">字の形</label>
+          <select id="font">
+            <option value="gothic">ゴシック</option>
+            <option value="mincho">明朝</option>
+            <option value="mono">等幅</option>
+          </select></div>
+        <div><label for="align">寄せ</label>
+          <select id="align"><option value="left">左</option><option value="center">中央</option><option value="right">右</option></select></div>
+      </div>
+      <label for="size">字の大きさ（囲みの高さに対する割合） <span id="sizeV"></span></label>
+      <input type="range" id="size" min="30" max="100" value="80" style="width:100%">
+      <label class="check"><input type="checkbox" id="bold"> 太字にする</label>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">4</span>連番の PDF を作る</h2>
+      <p class="note">右の図に、始まりの番号を入れた見本が出ています。良ければ、作ります。できた PDF は、1 つのファイルにまとめて保存されます。</p>
+      <button class="main" id="make" disabled>連番の PDF を作る</button>
+      <p class="warn" id="msg"></p>
+    </div>
+  </section>
+
+  <section>
+    <div id="empty">左の「1」で、元の PDF を選んでください。</div>
+    <div id="view" class="hide">
+      <div class="pager" id="pager">
+        <button id="prev">‹ 前のページ</button>
+        <span id="pageInfo"></span>
+        <button id="next">次のページ ›</button>
+      </div>
+      <div id="stage"><canvas id="page"></canvas><canvas id="over"></canvas></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+var VERSION = '0.1';
+document.getElementById('ver').textContent = VERSION;
+
+var PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+var FONTS = {
+  gothic: '"Yu Gothic UI","Yu Gothic","Hiragino Sans","Noto Sans JP","Meiryo",sans-serif',
+  mincho: '"Yu Mincho","Hiragino Mincho ProN","Noto Serif JP","MS PMincho",serif',
+  mono:   '"Consolas","Menlo","MS Gothic",monospace'
+};
+var MAX_COUNT = 2000;   // 一度に作る枚数の上限（まちがって何万枚も作らないため）
+var IMG_SCALE = 6;      // 番号の絵の細かさ（1 ポイントあたりの画素）
+
+var $ = function (id) { return document.getElementById(id); };
+var state = {
+  bytes: null,      // 元の PDF の中身
+  name: '',         // 元の PDF の名前
+  doc: null,        // pdf.js で開いた物
+  pageNo: 1,        // 画面に出しているページ
+  pages: 0,
+  scale: 1,         // 画面の縮尺（1 ポイント → 何画素か）
+  viewW: 0, viewH: 0,   // 出しているページの大きさ（ポイント。回転を直した、見たままの向き）
+  boxes: []         // 囲み。{page, x, y, w, h}（ポイント。左上が 0,0。見たままの向き）
+};
+
+// ---- 連番の決まり ----
+function rule() {
+  return {
+    prefix: $('prefix').value, suffix: $('suffix').value,
+    start: parseInt($('start').value, 10), end: parseInt($('end').value, 10),
+    digits: Math.max(1, parseInt($('digits').value, 10) || 1),
+    font: $('font').value, align: $('align').value, bold: $('bold').checked,
+    size: parseInt($('size').value, 10) / 100
+  };
+}
+function label(r, n) {
+  var s = String(n); while (s.length < r.digits) s = '0' + s;
+  return r.prefix + s + r.suffix;
+}
+function checkRule(r) {
+  if (!isFinite(r.start) || !isFinite(r.end)) return '始まりと終わりの番号を入れてください。';
+  if (r.start < 0 || r.end < 0) return '番号は 0 以上にしてください。';
+  if (r.end < r.start) return '終わりの番号は、始まりの番号より大きくしてください。';
+  if (r.end - r.start + 1 > MAX_COUNT) return '一度に作れるのは ' + MAX_COUNT + ' 枚までです。';
+  return '';
+}
+
+// ---- 番号を絵にする ----
+// w・h はポイント。pxPerPt は 1 ポイントあたりの画素。背景は透明。
+function drawLabel(ctx, text, r, x, y, w, h, pxPerPt) {
+  var size = h * r.size * pxPerPt, weight = r.bold ? 'bold ' : '';
+  var pad = h * 0.08 * pxPerPt, maxW = w * pxPerPt - pad * 2;
+  ctx.font = weight + size + 'px ' + FONTS[r.font];
+  var tw = ctx.measureText(text).width;
+  if (tw > maxW && tw > 0) { size = size * maxW / tw; ctx.font = weight + size + 'px ' + FONTS[r.font]; tw = ctx.measureText(text).width; }
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  var tx = x + pad;
+  if (r.align === 'center') tx = x + (w * pxPerPt - tw) / 2;
+  if (r.align === 'right') tx = x + w * pxPerPt - pad - tw;
+  ctx.fillText(text, tx, y + h * pxPerPt / 2 + size * 0.04);
+}
+function labelPng(text, r, w, h) {
+  var c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * IMG_SCALE)); c.height = Math.max(1, Math.round(h * IMG_SCALE));
+  drawLabel(c.getContext('2d'), text, r, 0, 0, w, h, IMG_SCALE);
+  var b64 = c.toDataURL('image/png').split(',')[1], bin = atob(b64), u = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+
+// ---- 連番の PDF を作る ----
+// bytes：元の PDF。boxes：囲み。r：連番の決まり。onStep(今, 全部) で進み具合を知らせる。
+async function makeDoc(bytes, boxes, r, onStep) {
+  var L = PDFLib, src;
+  try { src = await L.PDFDocument.load(bytes); }
+  catch (e) { throw new Error('この PDF は開けませんでした（パスワード付きの PDF は扱えません）。'); }
+  var out = await L.PDFDocument.create();
+  var srcPages = src.getPages(), parts = [];
+  for (var i = 0; i < srcPages.length; i++) {
+    var p = srcPages[i], cb = p.getCropBox();
+    var emb = await out.embedPage(p, { left: cb.x, bottom: cb.y, right: cb.x + cb.width, top: cb.y + cb.height });
+    var rot = ((p.getRotation().angle % 360) + 360) % 360, w = cb.width, h = cb.height;
+    // 回転の付いたページを、見たままの向きに直して置く
+    var put = rot === 90 ? { W: h, H: w, x: 0, y: w, a: -90 } : rot === 180 ? { W: w, H: h, x: w, y: h, a: 180 }
+            : rot === 270 ? { W: h, H: w, x: h, y: 0, a: 90 } : { W: w, H: h, x: 0, y: 0, a: 0 };
+    parts.push({ emb: emb, put: put, boxes: boxes.filter(function (b) { return b.page === i + 1; }) });
+  }
+  var total = r.end - r.start + 1, white = L.rgb(1, 1, 1);
+  for (var n = r.start; n <= r.end; n++) {
+    var text = label(r, n);
+    for (var k = 0; k < parts.length; k++) {
+      var q = parts[k], pg = out.addPage([q.put.W, q.put.H]);
+      pg.drawPage(q.emb, { x: q.put.x, y: q.put.y, rotate: L.degrees(q.put.a) });
+      for (var j = 0; j < q.boxes.length; j++) {
+        var b = q.boxes[j], by = q.put.H - b.y - b.h;
+        pg.drawRectangle({ x: b.x, y: by, width: b.w, height: b.h, color: white });
+        var img = await out.embedPng(labelPng(text, r, b.w, b.h));
+        pg.drawImage(img, { x: b.x, y: by, width: b.w, height: b.h });
+      }
+    }
+    if (onStep) { onStep(n - r.start + 1, total); if ((n - r.start) % 10 === 9) await new Promise(function (ok) { setTimeout(ok, 0); }); }
+  }
+  return await out.save();
+}
+
+// ---- 画面 ----
+async function openPdf(file) {
+  setMsg('');
+  var buf = new Uint8Array(await file.arrayBuffer());
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.js';
+    // pdf.js は渡した中身を使い切るので、写しを渡す
+    state.doc = await pdfjsLib.getDocument({ data: buf.slice(), cMapUrl: PDFJS_BASE + 'cmaps/', cMapPacked: true }).promise;
+  } catch (e) { setMsg('この PDF は開けませんでした（パスワード付きの PDF は扱えません）。'); return; }
+  state.bytes = buf; state.name = file.name; state.pages = state.doc.numPages; state.pageNo = 1; state.boxes = [];
+  $('fileInfo').textContent = file.name + '（' + state.pages + ' ページ）';
+  $('empty').classList.add('hide'); $('view').classList.remove('hide');
+  $('pager').classList.toggle('hide', state.pages < 2);
+  await showPage();
+}
+async function showPage() {
+  var page = await state.doc.getPage(state.pageNo), v1 = page.getViewport({ scale: 1 });
+  state.viewW = v1.width; state.viewH = v1.height;
+  state.scale = Math.min(2.5, Math.max(0.5, 1400 / v1.width));
+  var v = page.getViewport({ scale: state.scale }), c = $('page'), o = $('over');
+  c.width = o.width = Math.round(v.width); c.height = o.height = Math.round(v.height);
+  await page.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+  $('pageInfo').textContent = 'ページ ' + state.pageNo + ' / ' + state.pages;
+  $('prev').disabled = state.pageNo <= 1; $('next').disabled = state.pageNo >= state.pages;
+  refresh();
+}
+// 囲みと見本を描き直す。drag は、囲んでいる途中の四角（ポイント）。
+function refresh(drag) {
+  var r = rule(), bad = checkRule(r), o = $('over'), ctx = o.getContext('2d'), s = state.scale;
+  $('sizeV').textContent = Math.round(r.size * 100) + '%';
+  $('sample').textContent = bad ? '—' : (r.end > r.start ? label(r, r.start) + ' 〜 ' + label(r, r.end) + '（' + (r.end - r.start + 1) + ' 枚）' : label(r, r.start) + '（1 枚）');
+  ctx.clearRect(0, 0, o.width, o.height);
+  state.boxes.forEach(function (b, i) {
+    if (b.page !== state.pageNo) return;
+    ctx.fillStyle = '#fff'; ctx.fillRect(b.x * s, b.y * s, b.w * s, b.h * s);
+    if (!bad) drawLabel(ctx, label(r, r.start), r, b.x * s, b.y * s, b.w, b.h, s);
+    ctx.strokeStyle = '#0b6e99'; ctx.lineWidth = 2; ctx.strokeRect(b.x * s, b.y * s, b.w * s, b.h * s);
+    ctx.fillStyle = '#0b6e99'; ctx.font = 'bold 14px sans-serif'; ctx.textBaseline = 'bottom'; ctx.textAlign = 'left';
+    ctx.fillText(String(i + 1), b.x * s + 2, b.y * s - 2);
+  });
+  if (drag) { ctx.strokeStyle = '#d9480f'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeRect(drag.x * s, drag.y * s, drag.w * s, drag.h * s); ctx.setLineDash([]); }
+  var ul = $('boxList'); ul.innerHTML = '';
+  if (!state.boxes.length) { var li0 = document.createElement('li'); li0.textContent = 'まだ囲んでいません。'; ul.appendChild(li0); }
+  state.boxes.forEach(function (b, i) {
+    var li = document.createElement('li'), sp = document.createElement('span'), bt = document.createElement('button');
+    sp.textContent = '囲み ' + (i + 1) + '（' + b.page + ' ページ目）'; bt.textContent = '消す';
+    bt.onclick = function () { state.boxes.splice(i, 1); refresh(); };
+    li.appendChild(sp); li.appendChild(bt); ul.appendChild(li);
+  });
+  $('make').disabled = !state.bytes || !state.boxes.length || !!bad;
+  if (state.bytes && !$('msg').dataset.keep) setMsg(bad || (state.boxes.length ? '' : '変える場所を、まだ囲んでいません。'));
+}
+function setMsg(t, keep) { var m = $('msg'); m.textContent = t; if (keep) m.dataset.keep = '1'; else delete m.dataset.keep; }
+
+// 囲む操作（マウスでも指でも）
+(function () {
+  var o = $('over'), from = null;
+  function pt(e) { var r = o.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * state.viewW, y: (e.clientY - r.top) / r.height * state.viewH }; }
+  function box(a, b) { return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }; }
+  o.addEventListener('pointerdown', function (e) { if (!state.doc) return; from = pt(e); o.setPointerCapture(e.pointerId); e.preventDefault(); });
+  o.addEventListener('pointermove', function (e) { if (from) refresh(box(from, pt(e))); });
+  o.addEventListener('pointerup', function (e) {
+    if (!from) return;
+    var b = box(from, pt(e)); from = null;
+    b.x = Math.max(0, b.x); b.y = Math.max(0, b.y); b.w = Math.min(b.w, state.viewW - b.x); b.h = Math.min(b.h, state.viewH - b.y);
+    if (b.w >= 4 && b.h >= 4) { b.page = state.pageNo; state.boxes.push(b); }   // 小さすぎる囲みは、押しまちがいとして捨てる
+    setMsg(''); refresh();
+  });
+  o.addEventListener('pointercancel', function () { from = null; refresh(); });
+})();
+
+$('file').addEventListener('change', function (e) { if (e.target.files[0]) openPdf(e.target.files[0]); });
+$('prev').onclick = function () { if (state.pageNo > 1) { state.pageNo--; showPage(); } };
+$('next').onclick = function () { if (state.pageNo < state.pages) { state.pageNo++; showPage(); } };
+['prefix', 'suffix', 'start', 'end', 'digits', 'font', 'align', 'size', 'bold'].forEach(function (id) {
+  $(id).addEventListener('input', function () { setMsg(''); refresh(); });
+});
+$('make').onclick = async function () {
+  var r = rule(), bad = checkRule(r);
+  if (bad) { setMsg(bad); return; }
+  var btn = $('make'); btn.disabled = true;
+  try {
+    var out = await makeDoc(state.bytes, state.boxes, r, function (i, n) { setMsg('作っています… ' + i + ' / ' + n, true); });
+    var base = state.name.replace(/\.pdf$/i, ''), name = base + '_' + label(r, r.start) + (r.end > r.start ? '-' + label(r, r.end) : '') + '.pdf';
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'application/pdf' })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+    setMsg('できました：' + name + '（' + (r.end - r.start + 1) + ' 枚ぶん。' + Math.round(out.length / 1024) + ' KB）', true);
+  } catch (e) { setMsg(e.message || '作れませんでした。', true); }
+  btn.disabled = false;
+};
+refresh();
+</script>
+</body>
+</html>
